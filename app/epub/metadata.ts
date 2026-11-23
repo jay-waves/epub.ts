@@ -46,8 +46,8 @@ async function hash(value: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function getBookKey(book: Book | undefined, fallback: string) {
-  const metadata = book?.metadata;
+export async function getBookKey(book: Book) {
+  const metadata = book.metadata;
   const identifier = [
     ...collectIdentifiers(metadata?.identifier),
     ...collectIdentifiers(metadata?.altIdentifier),
@@ -55,19 +55,17 @@ export async function getBookKey(book: Book | undefined, fallback: string) {
 
   if (identifier) return `book:id:${identifier.toLocaleLowerCase()}`;
 
-  const sections = book?.sections ?? [];
+  const { sections } = book;
   const fingerprint = {
     author: formatContributor(metadata?.author),
     sectionCount: sections.length,
     sectionSignature: sections.slice(0, 4)
-      .map((section) => `${String(section.id ?? "")}:${section.size ?? 0}:${section.cfi ?? ""}`)
+      .map((section) => `${section.id}:${section.size}:${section.cfi}`)
       .join("|"),
     title: formatLocalized(metadata?.title),
-    tocSignature: (book?.toc ?? []).slice(0, 4)
+    tocSignature: (book.toc ?? []).slice(0, 4)
       .map((item) => normalizeTocHref(item.href) || item.label || "")
       .join("|"),
   };
-  if (!Object.values(fingerprint).some(Boolean)) return fallback;
-
   return `book:fingerprint:${(await hash(JSON.stringify(fingerprint))).slice(0, 24)}`;
 }

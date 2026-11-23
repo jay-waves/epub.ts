@@ -1,7 +1,8 @@
-import type { Book, Content, DocumentAnchorResolver, OverlayDraw, ReaderView } from "../renderer";
+import type { Book, DocumentAnchorResolver, OverlayDraw, ReaderView } from "../renderer";
 import type { ReaderAnnotation } from "../epub/annotation";
 import type { Navigation } from "./navigation";
 import type { SearchState } from "./ui/model";
+import { getFrameGeometry } from "../renderer/shared/flow-geometry";
 
 const MAX_QUERY_LENGTH = 120;
 const MAX_RESULTS = 200;
@@ -15,7 +16,7 @@ type Hit = {
   anchor?: DocumentAnchorResolver;
   cfi: string;
   index: number;
-  key?: string;
+  key: string;
 };
 
 type SearchOptions = {
@@ -70,7 +71,7 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
 
   const reset = (visible: boolean) => {
     const id = ++runId;
-    for (const hit of hits) if (hit.key) view.removeDecoration(hit.index, hit.key);
+    for (const hit of hits) view.removeDecoration(hit.index, hit.key);
     hits = [];
     current = -1;
     publish("Search text", visible);
@@ -78,7 +79,6 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
   };
 
   const paint = (hit: Hit, active: boolean) => {
-    if (!hit.key) return;
     view.addDecoration(hit.index, {
       draw: active ? drawCurrent : drawOutline,
       key: hit.key,
@@ -97,9 +97,7 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
     paint(hit, true);
     try {
       const target = hit.anchor ? { anchor: hit.anchor, index: hit.index } : hit.cfi;
-      const content = view.renderer.getContents().find(
-        (item): item is Content & { doc: Document } => item.index === hit.index && Boolean(item.doc),
-      );
+      const content = view.renderer.getContents().find((item) => item.index === hit.index);
       const range = content?.doc ? resolveHitRange(hit, content.doc, navigation) : null;
       if (range && content && isVisible(range, content.doc, view.renderer)) {
         selectRange(range);
@@ -114,36 +112,31 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
   };
 
   const showClosest = () => {
-    const contents = view.renderer.getContents()
-      .filter((content): content is Content & { doc: Document } => Boolean(content.doc));
-    if (!contents.length) return show(0);
-
-    const visible = hits.flatMap((hit, hitIndex) => {
-      const content = contents.find((item) => item.index === hit.index);
-      return content ? [{ content, hit, hitIndex }] : [];
-    });
-    if (visible.length) {
-      let closest = visible[0]?.hitIndex ?? 0;
-      let distance = Infinity;
-      for (const candidate of visible) {
-        const nextDistance = distanceFromViewport(candidate.hit, candidate.content, navigation, view);
-        if (nextDistance >= distance) continue;
-        closest = candidate.hitIndex;
-        distance = nextDistance;
+    const documents = new Map(view.renderer.getContents().map(({ index, doc }) => [index, doc]));
+    if (!documents.size) return show(0);
+    let mountedHit: number | undefined;
+    let mountedDistance = Infinity;
+    let nearbyHit = 0;
+    let sectionDistance = Infinity;
+    for (const [hitIndex, hit] of hits.entries()) {
+      const doc = documents.get(hit.index);
+      if (doc) {
+        const range = resolveHitRange(hit, doc, navigation);
+        const distance = range ? distanceToViewport(range, doc, view.renderer) : Infinity;
+        if (mountedHit === undefined || distance < mountedDistance) {
+          mountedHit = hitIndex;
+          mountedDistance = distance;
+        }
+      } else if (mountedHit === undefined) {
+        for (const index of documents.keys()) {
+          const distance = Math.abs(hit.index - index);
+          if (distance >= sectionDistance) continue;
+          nearbyHit = hitIndex;
+          sectionDistance = distance;
+        }
       }
-      return show(closest);
     }
-
-    const indexes = contents.map((content) => content.index);
-    let closest = 0;
-    let distance = Infinity;
-    for (const [index, hit] of hits.entries()) {
-      const nextDistance = Math.min(...indexes.map((currentIndex) => Math.abs(hit.index - currentIndex)));
-      if (nextDistance >= distance) continue;
-      closest = index;
-      distance = nextDistance;
-    }
-    return show(closest);
+    return show(mountedHit ?? nearbyHit);
   };
 
   const collectHighlights = async (query: string) => {
@@ -152,17 +145,13 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
     try {
       const highlights = getAnnotations();
       if (id !== runId || signal.aborted || disposed) return;
-
-      hits = highlights.flatMap((highlight, highlightIndex) => {
-        const text = normalizeInlineText(highlight.text || highlight.value).toLocaleLowerCase();
-        if (normalized && !text.includes(normalized)) return [];
+      for (const highlight of highlights) {
+        if (normalized && !normalizeInlineText(highlight.text || highlight.value).toLocaleLowerCase().includes(normalized)) continue;
         const resolved = navigation.resolve(highlight.value);
-        return resolved ? [{
-          cfi: highlight.value,
-          index: resolved.index,
-          key: `search:${highlightIndex}`,
-        }] : [];
-      }).slice(0, MAX_RESULTS);
+        if (!resolved) continue;
+        hits.push({ cfi: highlight.value, index: resolved.index, key: `search:${hits.length}` });
+        if (hits.length === MAX_RESULTS) break;
+      }
 
       for (const hit of hits) paint(hit, false);
 
@@ -261,16 +250,6 @@ export function createSearch({ book, getAnnotations, navigation, onUpdate, run, 
   };
 }
 
-function distanceFromViewport(
-  hit: Hit,
-  content: Content & { doc: Document },
-  navigation: Navigation,
-  view: ReaderView,
-) {
-  const anchor = resolveHitRange(hit, content.doc, navigation);
-  return anchor ? distanceToViewport(anchor, content.doc, view.renderer) : Infinity;
-}
-
 function resolveHitRange(hit: Hit, doc: Document, navigation: Navigation) {
   const anchor = hit.anchor ?? navigation.resolve(hit.cfi)?.anchor;
   if (typeof anchor !== "function") return null;
@@ -287,14 +266,11 @@ function isVisible(range: Range, doc: Document, viewport: Element) {
 }
 
 function distanceToViewport(range: Range, doc: Document, viewport: Element) {
-  const view = doc.defaultView;
-  const frame = view?.frameElement as HTMLElement | null;
+  const frame = getFrameGeometry(doc);
   if (!frame) return Infinity;
 
-  const frameRect = frame.getBoundingClientRect();
+  const { rect: frameRect, scaleX, scaleY } = frame;
   const viewportRect = viewport.getBoundingClientRect();
-  const scaleX = frameRect.width / Math.max(1, frame.offsetWidth);
-  const scaleY = frameRect.height / Math.max(1, frame.offsetHeight);
   return Math.min(Infinity, ...Array.from(range.getClientRects()).map((rect) => {
     const left = frameRect.left + rect.left * scaleX;
     const right = frameRect.left + rect.right * scaleX;

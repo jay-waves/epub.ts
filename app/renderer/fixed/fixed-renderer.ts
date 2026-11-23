@@ -1,4 +1,4 @@
-import type { Book, BookSection, Content, PublicationViewport, ResolvedNavigationTarget } from '../reader-view.js'
+import type { Book, Content, PublicationViewport, ResolvedNavigationTarget } from '../reader-view.js'
 import type { FixedLayoutRenderer } from '../renderer.js'
 import type { RelocationReason } from '../shared/navigation.js'
 import { loadFrameDocument } from '../shared/frame-document.js'
@@ -6,19 +6,16 @@ import { observeSettledResize } from '../shared/settled-resize.js'
 
 type Viewport = { width: number, height: number }
 type ViewportSource = PublicationViewport | Record<string, string | number>
-type ZoomHandler = (options: { doc: Document | null, scale: number }) => void
-type FrameSource = string | { src?: string | null, onZoom?: ZoomHandler } | null
-type FrameRequest = { index: number, src?: FrameSource }
-type Frame = {
-    blank?: boolean
-    element: HTMLDivElement
-    iframe: HTMLIFrameElement
-    height?: number
-    width?: number
-    onZoom?: ZoomHandler | null
-}
-type Spread = { left?: BookSection, right?: BookSection, center?: BookSection }
 type SpreadSide = 'left' | 'right' | 'center'
+type Spread = Partial<Record<SpreadSide, number>>
+type Frame = {
+    element: HTMLDivElement
+    index?: number
+    iframe?: HTMLIFrameElement
+    doc?: Document
+    viewport?: Viewport
+    pinned?: boolean
+}
 
 const parseViewport = (str: string | null | undefined): Viewport | null => {
     const entries = str
@@ -65,30 +62,22 @@ const getViewport = (doc: Document, viewport: PublicationViewport | undefined): 
     const imageViewport = img && toViewport({ width: img.naturalWidth, height: img.naturalHeight })
     if (imageViewport) return imageViewport
 
-    // just show *something*, i guess...
-    console.warn(new Error('Missing viewport properties'))
+    console.warn('Fixed-layout page has no viewport dimensions.')
     return { width: 1000, height: 2000 }
 }
 
 export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
-    static observedAttributes = ['zoom']
     #root = this.attachShadow({ mode: 'closed' })
     #lifecycle = new AbortController()
-    #stopObservingResize?: () => void
+    #stopObservingResize: () => void
     #spreads: Spread[] = []
     #index = -1
-    defaultViewport?: PublicationViewport
-    spread?: string
-    #portrait = false
-    #left?: Frame | null
-    #right?: Frame | null
-    #center?: Frame | null
+    #frames: Partial<Record<SpreadSide, Frame>> = {}
     #side?: SpreadSide
-    #zoom: number | 'fit-width' | 'fit-page' = 'fit-page'
-    #destroyed = false
+    #portrait = false
     #navigation = Promise.resolve()
-    book!: Book
-    rtl = false
+    #book!: Book
+    #rtl = false
     beforeRenderDocument?: FixedLayoutRenderer['beforeRenderDocument']
     constructor() {
         super()
@@ -111,178 +100,88 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
     get mode(): 'fixed' {
         return 'fixed'
     }
-    attributeChangedCallback(name: string, _: string | null, value: string | null) {
-        if (value == null) return
-        switch (name) {
-            case 'zoom':
-                if (value === 'fit-width' || value === 'fit-page') this.#zoom = value
-                else {
-                    const zoom = Number(value)
-                    this.#zoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 'fit-page'
-                }
-                this.#render()
-                break
-        }
-    }
-    async #createFrame({ index, src: srcOption }: FrameRequest, signal: AbortSignal): Promise<Frame> {
+    async #loadFrame(frame: Frame, signal: AbortSignal) {
         signal.throwIfAborted()
-        const srcOptionIsString = typeof srcOption === 'string'
-        const src = srcOptionIsString ? srcOption : srcOption?.src
-        const onZoom = srcOptionIsString ? null : srcOption?.onZoom
-        const element = document.createElement('div')
-        element.setAttribute('dir', 'ltr')
+        if (frame.index === undefined) return
+        const { index, element } = frame
+        const src = await this.#book.sections[index].load()
+        frame.pinned = Boolean(src)
+        signal.throwIfAborted()
+        if (!src) return
+
         const iframe = document.createElement('iframe')
-        iframe.dataset.index = String(index)
-        element.append(iframe)
+        frame.iframe = iframe
         Object.assign(iframe.style, {
             border: '0',
-            display: 'none',
+            display: 'block',
             overflow: 'hidden',
+            transformOrigin: 'top left',
         })
         iframe.setAttribute('sandbox', 'allow-same-origin')
         iframe.setAttribute('scrolling', 'no')
         iframe.setAttribute('part', 'filter')
-        this.#root.append(element)
-        if (!src) return { blank: true, element, iframe }
-        return loadFrameDocument(iframe, src, signal, async (doc, loadSignal) => {
+        element.append(iframe)
+        await loadFrameDocument(iframe, src, signal, async (doc, loadSignal) => {
+            frame.doc = doc
             await this.beforeRenderDocument?.(doc, index)
             loadSignal.throwIfAborted()
-            this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
-            const { width, height } = getViewport(doc, this.defaultViewport)
-            return {
-                element, iframe,
-                width,
-                height,
-                onZoom,
-            }
+            frame.viewport = getViewport(doc, this.#book.rendition?.viewport)
+            this.dispatchEvent(new CustomEvent('section-load', { detail: { doc, index } }))
         })
     }
-    #render(side = this.#side) {
-        if (!side) return
-        const left: Partial<Frame> = this.#left ?? {}
-        const right: Partial<Frame> = this.#center ?? this.#right ?? {}
-        const target = side === 'left' ? left : right
+    #render() {
+        if (!this.#side) return
+        const { center, left, right } = this.#frames
+        const target = this.#frames[this.#side]
         const { width, height } = this.getBoundingClientRect()
-        const portrait = this.spread !== 'both' && this.spread !== 'portrait'
-            && height > width
-        this.#portrait = portrait
-        const blankWidth = left.width ?? right.width ?? 0
-        const blankHeight = left.height ?? right.height ?? 0
+        const spread = this.#book.rendition?.spread
+        this.#portrait = spread !== 'both' && spread !== 'portrait' && height > width
 
-        const scale = typeof this.#zoom === 'number'
-            ? this.#zoom
-            : (this.#zoom === 'fit-width'
-                ? (portrait || this.#center
-                    ? width / (target.width ?? blankWidth)
-                    : width / ((left.width ?? blankWidth) + (right.width ?? blankWidth)))
-                : (portrait || this.#center
-                    ? Math.min(
-                        width / (target.width ?? blankWidth),
-                        height / (target.height ?? blankHeight))
-                    : Math.min(
-                        width / ((left.width ?? blankWidth) + (right.width ?? blankWidth)),
-                        height / Math.max(
-                            left.height ?? blankHeight,
-                            right.height ?? blankHeight)))
-            ) || 1
+        const blank = left?.viewport ?? right?.viewport ?? { width: 0, height: 0 }
+        const leftSize = left?.viewport ?? blank
+        const rightSize = right?.viewport ?? blank
+        const size = center || this.#portrait
+            ? target?.viewport ?? blank
+            : { width: leftSize.width + rightSize.width, height: Math.max(leftSize.height, rightSize.height) }
+        const scale = size.width && size.height ? Math.min(width / size.width, height / size.height) || 1 : 1
 
-        const transform = (frame: Frame) => {
-            const {
-                element, iframe, blank, onZoom,
-                width: frameWidth = blankWidth,
-                height: frameHeight = blankHeight,
-            } = frame
-            if (onZoom) onZoom({ doc: frame.iframe.contentDocument, scale })
-            const iframeScale = onZoom ? scale : 1
-            Object.assign(iframe.style, {
-                width: `${frameWidth * iframeScale}px`,
-                height: `${frameHeight * iframeScale}px`,
-                transform: onZoom ? 'none' : `scale(${scale})`,
-                transformOrigin: 'top left',
-                display: blank ? 'none' : 'block',
+        for (const frame of Object.values(this.#frames)) {
+            const { element, iframe, viewport = blank } = frame
+            if (iframe) Object.assign(iframe.style, {
+                width: `${viewport.width}px`,
+                height: `${viewport.height}px`,
+                transform: `scale(${scale})`,
             })
             Object.assign(element.style, {
-                width: `${frameWidth * scale}px`,
-                height: `${frameHeight * scale}px`,
+                width: `${viewport.width * scale}px`,
+                height: `${viewport.height * scale}px`,
                 overflow: 'hidden',
-                display: 'block',
+                display: this.#portrait && frame !== target ? 'none' : 'block',
                 flexShrink: '0',
                 marginBlock: 'auto',
             })
-            if (portrait && frame !== target) {
-                element.style.display = 'none'
-            }
-        }
-        if (this.#center) {
-            transform(this.#center)
-        } else {
-            transform(this.#left!)
-            transform(this.#right!)
         }
     }
-    async #showSpread({ left, right, center, side }: {
-        left?: FrameRequest
-        right?: FrameRequest
-        center?: FrameRequest
-        side?: SpreadSide
-    }) {
-        const loading = new AbortController()
-        const signal = AbortSignal.any([this.#lifecycle.signal, loading.signal])
-        this.#unloadDocuments()
-        this.#root.replaceChildren()
-        this.#left = null
-        this.#right = null
-        this.#center = null
-        try {
-            if (center) {
-                this.#center = await this.#createFrame(center, signal)
-                this.#side = 'center'
-                this.#render()
-            } else {
-                ;[this.#left, this.#right] = await Promise.all([
-                    this.#createFrame(left!, signal), this.#createFrame(right!, signal),
-                ])
-                this.#side = this.#left.blank ? 'right'
-                    : this.#right.blank ? 'left' : side
-                this.#render()
-            }
-        } catch (error) {
-            loading.abort(error)
-            throw error
-        }
+    #showSide(side: SpreadSide) {
+        if (!this.#canShow(side)) return false
+        this.#side = side
+        this.#render()
+        this.#reportLocation('page')
+        return true
     }
-    #goLeft() {
-        if (this.#canShow(this.#left)) {
-            this.#side = 'left'
-            this.#render()
-            this.#reportLocation('page')
-            return true
-        }
-    }
-    #goRight() {
-        if (this.#canShow(this.#right)) {
-            this.#side = 'right'
-            this.#render()
-            this.#reportLocation('page')
-            return true
-        }
-    }
-    #canShow(frame: Frame | null | undefined) {
-        return !this.#center && !frame?.blank && this.#portrait
-            && frame?.element.style.display === 'none'
+    #canShow(side: SpreadSide) {
+        return this.#portrait && side !== this.#side && Boolean(this.#frames[side]?.doc)
     }
     open(book: Book) {
-        this.book = book
+        this.#book = book
         const { rendition } = book
-        this.spread = rendition?.spread
-        this.defaultViewport = rendition?.viewport
 
-        const rtl = book.dir === 'rtl'
-        const ltr = !rtl
-        this.rtl = rtl
+        this.#rtl = book.dir === 'rtl'
+        const leading = this.#rtl ? 'right' : 'left'
+        const trailing = this.#rtl ? 'left' : 'right'
 
         if (rendition?.spread === 'none')
-            this.#spreads = book.sections.map(section => ({ center: section }))
+            this.#spreads = book.sections.map((_, index) => ({ center: index }))
         else this.#spreads = book.sections.reduce<Spread[]>((arr, section, i) => {
             const last = arr[arr.length - 1]
             const { pageSpread } = section
@@ -292,94 +191,73 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
                 return spread
             }
             if (pageSpread === 'center') {
-                const spread = last.left || last.right ? newSpread() : last
-                spread.center = section
-            }
-            else if (pageSpread === 'left') {
-                const spread = last.center || last.left || ltr && i ? newSpread() : last
-                spread.left = section
-            }
-            else if (pageSpread === 'right') {
-                const spread = last.center || last.right || rtl && i ? newSpread() : last
-                spread.right = section
-            }
-            else if (ltr) {
-                if (last.center || last.right) newSpread().left = section
-                else if (last.left || !i) last.right = section
-                else last.left = section
-            }
-            else {
-                if (last.center || last.left) newSpread().right = section
-                else if (last.right || !i) last.left = section
-                else last.right = section
+                const spread = Object.keys(last).length ? newSpread() : last
+                spread.center = i
+            } else if (pageSpread === 'left' || pageSpread === 'right') {
+                const spread = last.center !== undefined || last[pageSpread] !== undefined || pageSpread === leading && i > 0
+                    ? newSpread() : last
+                spread[pageSpread] = i
+            } else if (last.center !== undefined || last[trailing] !== undefined) {
+                newSpread()[leading] = i
+            } else {
+                const side = last[leading] !== undefined || i === 0 ? trailing : leading
+                last[side] = i
             }
             return arr
         }, [{}])
     }
-    get index() {
+    #reportLocation(reason: RelocationReason) {
         const spread = this.#spreads[this.#index]
-        const section = spread?.center ?? (this.#side === 'left'
-            ? spread.left ?? spread.right : spread.right ?? spread.left)
-        return section ? this.book.sections.indexOf(section) : -1
+        if (!spread || !this.#side) return
+        const index = spread[this.#side] ?? spread.left ?? spread.right
+        this.dispatchEvent(new CustomEvent('relocate', { detail: { reason, index, fraction: 0, size: 1 } }))
     }
-    #reportLocation(reason?: RelocationReason) {
-        this.dispatchEvent(new CustomEvent('relocate', { detail:
-            { reason, index: this.index, fraction: 0, size: 1 } }))
-    }
-    #getSpreadOf(section: BookSection): { index: number, side: SpreadSide } | undefined {
-        const spreads = this.#spreads
-        for (let index = 0; index < spreads.length; index++) {
-            const { left, right, center } = spreads[index]
-            if (left === section) return { index, side: 'left' }
-            if (right === section) return { index, side: 'right' }
-            if (center === section) return { index, side: 'center' }
+    #disposeFrames(frames: Partial<Record<SpreadSide, Frame>>) {
+        for (const { doc, index, element, pinned } of Object.values(frames)) {
+            if (doc) this.dispatchEvent(new CustomEvent('section-unload', { detail: { doc } }))
+            element.remove()
+            if (pinned && index !== undefined) this.#book.sections[index].unload()
         }
     }
-    #unloadSpread(spread?: Spread, keep: Spread = {}) {
-        const retained = new Set([keep.left, keep.right, keep.center])
-        for (const section of [spread?.left, spread?.right, spread?.center]) {
-            if (section && !retained.has(section)) section.unload()
-        }
-    }
-    async #goToSpread(index: number, side?: SpreadSide, reason?: RelocationReason) {
-        if (index < 0 || index > this.#spreads.length - 1) return
-        if (index === this.#index) {
-            this.#side = side ?? this.#side
-            this.#render()
-            this.#reportLocation(reason)
-            return
-        }
-        const previousIndex = this.#index
-        const previousSpread = this.#spreads[previousIndex]
-        this.#index = index
+    async #goToSpread(index: number, side: SpreadSide, reason: RelocationReason) {
         const spread = this.#spreads[index]
-        try {
-            if (spread.center) {
-                const index = this.book.sections.indexOf(spread.center)
-                const src = await spread.center?.load()
-                await this.#showSpread({ center: { index, src } })
-            } else {
-                const indexL = spread.left ? this.book.sections.indexOf(spread.left) : -1
-                const indexR = spread.right ? this.book.sections.indexOf(spread.right) : -1
-                const srcL = await spread.left?.load()
-                const srcR = await spread.right?.load()
-                const left = { index: indexL, src: srcL }
-                const right = { index: indexR, src: srcR }
-                await this.#showSpread({ left, right, side })
+        if (!spread) return
+        if (index !== this.#index) {
+            const loading = new AbortController()
+            const signal = AbortSignal.any([this.#lifecycle.signal, loading.signal])
+            const frames: Partial<Record<SpreadSide, Frame>> = {}
+            const sides: SpreadSide[] = spread.center === undefined ? ['left', 'right'] : ['center']
+            const loads = sides.map(side => {
+                const element = document.createElement('div')
+                element.dir = 'ltr'
+                element.style.display = 'none'
+                const frame = { index: spread[side], element }
+                frames[side] = frame
+                this.#root.append(element)
+                return this.#loadFrame(frame, signal)
+            })
+            try {
+                await Promise.all(loads)
+                signal.throwIfAborted()
+            } catch (error) {
+                loading.abort(error)
+                await Promise.allSettled(loads)
+                this.#disposeFrames(frames)
+                throw error
             }
-        } catch (error) {
-            this.#unloadDocuments()
-            this.#root.replaceChildren()
-            this.#unloadSpread(spread, previousSpread)
-            this.#index = previousIndex
-            throw error
+            this.#disposeFrames(this.#frames)
+            this.#frames = frames
+            this.#index = index
         }
-        this.#unloadSpread(previousSpread, spread)
+        this.#side = spread.center !== undefined ? 'center'
+            : this.#frames[side]?.doc ? side
+                : this.#frames.left?.doc ? 'left' : 'right'
+        this.#render()
         this.#reportLocation(reason)
     }
     #enqueue(task: () => Promise<void>) {
         const result = this.#navigation.then(() => {
-            if (this.#destroyed) throw new DOMException('Fixed layout destroyed', 'AbortError')
+            this.#lifecycle.signal.throwIfAborted()
             return task()
         })
         this.#navigation = result.catch(() => undefined)
@@ -389,12 +267,11 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
         return this.#enqueue(() => this.#goTo(target))
     }
     async #goTo(target: ResolvedNavigationTarget) {
-        const { book } = this
-        const section = book.sections[target.index]
-        if (!section) return
-        const spread = this.#getSpreadOf(section)
+        const index = this.#spreads.findIndex(spread =>
+            spread.left === target.index || spread.right === target.index || spread.center === target.index)
+        const spread = this.#spreads[index]
         if (!spread) return
-        const { index, side } = spread
+        const side = spread.center === target.index ? 'center' : spread.left === target.index ? 'left' : 'right'
         await this.#goToSpread(index, side, target.select ? 'selection' : 'navigation')
         if (target.select && typeof target.anchor === 'function') {
             const content = this.getContents().find(item => item.index === target.index)
@@ -410,49 +287,34 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
     }
     next() {
         return this.#enqueue(async () => {
-            const shown = this.rtl ? this.#goLeft() : this.#goRight()
+            const shown = this.#showSide(this.#rtl ? 'left' : 'right')
             if (!shown) await this.#goToSpread(
-                this.#index + 1, this.rtl ? 'right' : 'left', 'page')
+                this.#index + 1, this.#rtl ? 'right' : 'left', 'page')
         })
     }
     prev() {
         return this.#enqueue(async () => {
-            const shown = this.rtl ? this.#goRight() : this.#goLeft()
+            const shown = this.#showSide(this.#rtl ? 'right' : 'left')
             if (!shown) await this.#goToSpread(
-                this.#index - 1, this.rtl ? 'left' : 'right', 'page')
+                this.#index - 1, this.#rtl ? 'left' : 'right', 'page')
         })
     }
     get atStart() {
-        const canMoveWithinSpread = this.rtl
-            ? this.#canShow(this.#right) : this.#canShow(this.#left)
-        return this.#index <= 0 && !canMoveWithinSpread
+        return this.#index <= 0 && !this.#canShow(this.#rtl ? 'right' : 'left')
     }
     get atEnd() {
-        const canMoveWithinSpread = this.rtl
-            ? this.#canShow(this.#left) : this.#canShow(this.#right)
-        return this.#index >= this.#spreads.length - 1 && !canMoveWithinSpread
+        return this.#index >= this.#spreads.length - 1 && !this.#canShow(this.#rtl ? 'left' : 'right')
     }
     getContents(): Content[] {
-        return Array.from(this.#root.querySelectorAll('iframe')).flatMap(frame => {
-            const index = Number(frame.dataset.index)
-            const doc = frame.contentDocument
-            return Number.isInteger(index) && index >= 0 && doc
-                ? [{ doc, index }]
-                : []
-        })
-    }
-    #unloadDocuments() {
-        for (const { doc } of this.getContents()) {
-            if (doc) this.dispatchEvent(new CustomEvent('unload', { detail: { doc } }))
-        }
+        return Object.values(this.#frames).flatMap(({ doc, index }) =>
+            doc && index !== undefined ? [{ doc, index }] : [])
     }
     destroy() {
-        if (this.#destroyed) return
-        this.#destroyed = true
+        if (this.#lifecycle.signal.aborted) return
         this.#lifecycle.abort(new DOMException('Fixed layout destroyed', 'AbortError'))
-        this.#stopObservingResize?.()
-        this.#unloadDocuments()
-        this.#unloadSpread(this.#spreads?.[this.#index])
+        this.#stopObservingResize()
+        this.#disposeFrames(this.#frames)
+        this.#frames = {}
         this.#root.replaceChildren()
     }
 }

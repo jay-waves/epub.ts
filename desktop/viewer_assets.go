@@ -44,7 +44,7 @@ func (handler viewerAssetHandler) ServeHTTP(response http.ResponseWriter, reques
 
 	content := compressed
 	response.Header().Set("Vary", "Accept-Encoding")
-	if !isReader && acceptsGzip(request.Header.Values("Accept-Encoding")) {
+	if acceptsGzip(request.Header.Values("Accept-Encoding")) {
 		response.Header().Set("Content-Encoding", "gzip")
 	} else {
 		reader, err := gzip.NewReader(bytes.NewReader(compressed))
@@ -60,11 +60,6 @@ func (handler viewerAssetHandler) ServeHTTP(response http.ResponseWriter, reques
 		}
 	}
 
-	if isReader {
-		// Bundles use relative URLs for extension builds. Reader routes resolve assets at root.
-		content = bytes.ReplaceAll(content, []byte(`href="./`), []byte(`href="/`))
-		content = bytes.ReplaceAll(content, []byte(`src="./`), []byte(`src="/`))
-	}
 	contentType := mime.TypeByExtension(path.Ext(name))
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -86,11 +81,13 @@ func isFontAsset(name string) bool {
 }
 
 func acceptsGzip(values []string) bool {
+	wildcard := false
 	for _, value := range values {
 		for _, item := range strings.Split(value, ",") {
 			parts := strings.Split(item, ";")
 			encoding := strings.TrimSpace(parts[0])
-			if !strings.EqualFold(encoding, "gzip") && encoding != "*" {
+			exact := strings.EqualFold(encoding, "gzip")
+			if !exact && encoding != "*" {
 				continue
 			}
 			quality := 1.0
@@ -100,16 +97,17 @@ func acceptsGzip(values []string) bool {
 					continue
 				}
 				parsed, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
-				if err != nil {
+				if err != nil || parsed < 0 || parsed > 1 {
 					quality = 0
 				} else {
 					quality = parsed
 				}
 			}
-			if quality > 0 {
-				return true
+			if exact {
+				return quality > 0
 			}
+			wildcard = quality > 0
 		}
 	}
-	return false
+	return wildcard
 }

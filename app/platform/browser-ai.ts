@@ -4,13 +4,12 @@ import type { AiConfig, AiConfigUpdate, AiRequest } from './types';
 
 export const AI_STORAGE_KEY = 'epub.ts:ai-config';
 export const DEFAULT_AI_PROMPT = 'Translate the following text into {{browserDefault}}. Preserve meaning, tone, names, formatting, and paragraph breaks. Output only the translation.\n\n{{selectedText}}';
-const LEGACY_AI_PROMPT = DEFAULT_AI_PROMPT.replace('{{browserDefault}}', 'Chinese');
-function migrateDefaultPrompt(prompt: string) {
-  return prompt === LEGACY_AI_PROMPT || prompt === LEGACY_AI_PROMPT.replace('{{selectedText}}', '%s') ? DEFAULT_AI_PROMPT : prompt;
-}
-const defaults = (): AiConfig => ({ model: 'deepseek-flash', baseUrl: 'https://api.deepseek.com', prompt: DEFAULT_AI_PROMPT, apiKeyConfigured: false, rememberApiKey: false, totalTokens: 0 });
+export const DEFAULT_AI_CONFIG: Readonly<AiConfig> = {
+  model: 'deepseek-flash', baseUrl: 'https://api.deepseek.com', prompt: DEFAULT_AI_PROMPT,
+  apiKeyConfigured: false, rememberApiKey: false, totalTokens: 0,
+};
 
-export function normalizeAiEndpoint(value: string) {
+function normalizeAiEndpoint(value: string) {
   const url = new URL(value.trim());
   const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if ((!localHttp && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
@@ -19,21 +18,9 @@ export function normalizeAiEndpoint(value: string) {
   return url.href.replace(/\/+$/, '');
 }
 
-/** Preserve non-secret browser settings while discarding old proxy credentials. */
-export function migrateLegacyAiSettings(storage: Pick<Storage, 'getItem' | 'setItem'>, legacy: Record<string, unknown>) {
-  if (storage.getItem(AI_STORAGE_KEY)) return;
-  const config = defaults();
-  if (typeof legacy.llmModel === 'string' && legacy.llmModel.trim()) config.model = legacy.llmModel.trim();
-  if (typeof legacy.llmBaseUrl === 'string' && legacy.llmBaseUrl.trim()) {
-    try { config.baseUrl = normalizeAiEndpoint(legacy.llmBaseUrl); } catch { /* Replace retired invalid endpoints with the default. */ }
-  }
-  if (typeof legacy.llmTranslationPrompt === 'string' && legacy.llmTranslationPrompt.trim()) config.prompt = legacy.llmTranslationPrompt;
-  storage.setItem(AI_STORAGE_KEY, JSON.stringify(config));
-}
-
 // The closure limits accidental exposure; it is not a security boundary against XSS.
 export function createBrowserAi(storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, send: typeof fetch = (...args) => fetch(...args)) {
-  let config = defaults();
+  let config = { ...DEFAULT_AI_CONFIG };
   let apiKey = '';
   let initialized = false;
   let generation = 0;
@@ -43,18 +30,24 @@ export function createBrowserAi(storage: () => Pick<Storage, 'getItem' | 'setIte
     try {
       const saved = JSON.parse(storage().getItem(AI_STORAGE_KEY) ?? 'null');
       if (!saved || typeof saved.model !== 'string' || typeof saved.prompt !== 'string') return;
-      config = { ...defaults(), model: saved.model, prompt: saved.promptVersion === 1 ? saved.prompt : migrateDefaultPrompt(saved.prompt), baseUrl: normalizeAiEndpoint(saved.baseUrl), rememberApiKey: saved.rememberApiKey === true };
+      config = {
+        ...DEFAULT_AI_CONFIG,
+        model: saved.model,
+        prompt: saved.prompt,
+        baseUrl: normalizeAiEndpoint(saved.baseUrl),
+        rememberApiKey: saved.rememberApiKey === true,
+      };
       if (config.rememberApiKey && typeof saved.apiKey === 'string') apiKey = saved.apiKey;
     } catch { /* Storage may be unavailable; memory-only requests still work. */ }
   }
   return {
-    async getAiConfig(): Promise<AiConfig> {
+    getAiConfig(): AiConfig {
       initialize();
       return { ...config, apiKeyConfigured: Boolean(apiKey) };
     },
-    async setAiConfig(update: AiConfigUpdate) {
+    setAiConfig(update: AiConfigUpdate) {
       initialize();
-      const next = update.reset ? { ...defaults(), prompt: config.prompt } : { ...config };
+      const next = update.reset ? { ...DEFAULT_AI_CONFIG, prompt: config.prompt } : { ...config };
       if (update.model !== undefined) next.model = update.model.trim();
       if (update.baseUrl !== undefined) next.baseUrl = normalizeAiEndpoint(update.baseUrl);
       if (update.prompt !== undefined) next.prompt = update.prompt.trim() ? update.prompt : DEFAULT_AI_PROMPT;
@@ -69,7 +62,7 @@ export function createBrowserAi(storage: () => Pick<Storage, 'getItem' | 'setIte
         // Remove the previous credential before saving non-secret settings or a replacement.
         storage().removeItem(AI_STORAGE_KEY);
         storage().setItem(AI_STORAGE_KEY, JSON.stringify({
-          model: next.model, baseUrl: next.baseUrl, prompt: next.prompt, promptVersion: 1,
+          model: next.model, baseUrl: next.baseUrl, prompt: next.prompt,
           rememberApiKey: next.rememberApiKey,
           ...(next.rememberApiKey && nextKey ? { apiKey: nextKey } : {}),
         }));
@@ -97,7 +90,7 @@ export function createBrowserAi(storage: () => Pick<Storage, 'getItem' | 'setIte
       };
       let response: Response;
       try {
-        response = await send(`${normalizeAiEndpoint(snapshot.baseUrl)}/chat/completions`, {
+        response = await send(`${snapshot.baseUrl}/chat/completions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
           // Explicitly disable reasoning through the OpenAI-compatible request body.

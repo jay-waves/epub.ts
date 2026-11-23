@@ -18,7 +18,7 @@ function storage() {
   return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
 }
 
-test('reader migration keeps typography and custom prompt, removes old key, and separates feature switches', async (t) => {
+test('reader settings remove retired keys and persist independent feature switches', async (t) => {
   const disk = storage();
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: disk });
@@ -29,15 +29,12 @@ test('reader migration keeps typography and custom prompt, removes old key, and 
   const settings = createAdvancedSettingsController((value) => { applied.push(value); });
   assert.equal(settings.value.fonts.serif, 'My Reading Font');
   assert.equal(settings.value.textAlignment, 'justify');
-  assert.equal(settings.value.llmEnabled, true);
+  assert.equal(settings.value.llmEnabled, false);
   assert.equal(settings.value.translationEnabled, true);
   assert.equal(disk.getItem(key).includes('legacy-secret'), false);
   assert.equal('translationSourceLanguage' in JSON.parse(disk.getItem(key)), false);
   assert.equal('translationTargetLanguage' in JSON.parse(disk.getItem(key)), false);
-  const config = JSON.parse(disk.getItem(AI_STORAGE_KEY));
-  assert.equal(config.prompt, 'Explain {{selectedText}}');
-  assert.equal(config.rememberApiKey, false);
-  assert.equal('apiKey' in config, false);
+  assert.equal(disk.getItem(AI_STORAGE_KEY), null);
   await settings.setTranslationEnabled(false);
   await settings.setLlmEnabled(true);
   assert.equal(settings.value.translationEnabled, false);

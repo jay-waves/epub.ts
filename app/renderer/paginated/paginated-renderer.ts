@@ -264,7 +264,7 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
             else if (!backward && selRange.compareBoundaryPoints(Range.END_TO_END, range) > 0)
                 this.next()
         }, 700)
-        this.addEventListener('load', (({ detail: { doc } }: CustomEvent<{ doc: Document }>) => {
+        this.addEventListener('section-load', (({ detail: { doc } }: CustomEvent<{ doc: Document }>) => {
             let pointerSelection: PointerEvent | null = null
             doc.addEventListener('pointerdown', (event) => {
                 pointerSelection = event.isPrimary && event.button === 0 && !event.ctrlKey ? event : null

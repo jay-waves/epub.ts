@@ -29,9 +29,10 @@
   smoke (navigation). Select the smallest scope. Each check times out after 180 seconds.
 - `EPUB_TEST_URL` defaults to `http://127.0.0.1:5173`; set it to port 5174 for WSL.
   Static preview is insufficient because these checks import source modules.
-  `navigation` covers mode switches, CFI restoration, resize, selection lifetime,
-  and cancelled navigation; `search` covers matching, cache isolation, cancellation,
-  and disposal; `popovers` covers positioning, resizing, dismissal, and input release.
+  `navigation` covers EPUB resource loading, repeated file writes, fixed spreads,
+  mode switches, CFI restoration, resize, selection lifetime, and cancellation.
+  `search` covers matching, cache isolation, cancellation, and disposal.
+  `popovers` covers positioning, resizing, dismissal, and input release.
 - Reuse global Playwright at `/home/jay-waves/.local/lib/node_modules/playwright`
   and system Chrome via `chromium.launch({ channel: "chrome" })`. Do not add
   Playwright to the project. Do not download browsers or reinstall Playwright

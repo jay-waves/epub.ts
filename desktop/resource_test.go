@@ -1,6 +1,7 @@
 package main
 
 import (
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,16 +45,9 @@ func TestServeRefreshesVersionAfterExternalChange(t *testing.T) {
 }
 
 func TestServeReportsDocumentFilename(t *testing.T) {
-	tests := []struct {
-		filename string
-		expected string
-	}{
-		{"reader copy.epub", `inline; filename="reader copy.epub"; filename*=UTF-8''reader%20copy.epub`},
-		{"中文 书.epub", `inline; filename="__ _.epub"; filename*=UTF-8''%E4%B8%AD%E6%96%87%20%E4%B9%A6.epub`},
-	}
-	for _, test := range tests {
-		t.Run(test.filename, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), test.filename)
+	for _, filename := range []string{"reader.epub", "reader copy.epub", "中文 书.epub"} {
+		t.Run(filename, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), filename)
 			if err := os.WriteFile(path, []byte("epub"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +59,9 @@ func TestServeReportsDocumentFilename(t *testing.T) {
 			if err := resource.Serve(response, httptest.NewRequest(http.MethodHead, "/resource", nil)); err != nil {
 				t.Fatal(err)
 			}
-			if disposition := response.Header().Get("Content-Disposition"); disposition != test.expected {
+			disposition := response.Header().Get("Content-Disposition")
+			kind, params, err := mime.ParseMediaType(disposition)
+			if err != nil || kind != "inline" || params["filename"] != filename {
 				t.Fatalf("unexpected Content-Disposition: %q", disposition)
 			}
 		})

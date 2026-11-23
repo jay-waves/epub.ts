@@ -102,7 +102,7 @@ export function ReaderDock({
           </Toolbar.Root>
         ) : (
           <div className="reader-dock-search">
-            <SearchBar onBack={closeSearch} onClose={closeSearch} onNext={onNextSearch} onPrevious={onPreviousSearch} onSearch={onSearch} state={search} />
+            <SearchBar onClose={closeSearch} onNext={onNextSearch} onPrevious={onPreviousSearch} onSearch={onSearch} state={search} />
           </div>
         )}
       </div>

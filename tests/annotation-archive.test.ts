@@ -9,9 +9,10 @@ test("saving annotations preserves book contents and replaces the previous overl
   await writer.add("mimetype", new TextReader("application/epub+zip"), { level: 0 });
   await writer.add("chapter.xhtml", new TextReader("<p>Chapter text</p>"));
   await writer.add(overlay, new TextReader('{"highlights":[]}'));
-  const source = await writer.close();
+  const source = new ZipReader(new BlobReader(await writer.close()), { useWebWorkers: false });
   const annotations = [{ id: "one", value: "cfi", color: "yellow", createdAt: 1, updatedAt: 1 }];
-  const saved = await createAnnotatedEpub(source, annotations);
+  const originalEntries = await source.getEntries();
+  const saved = await createAnnotatedEpub(originalEntries, annotations);
   const reader = new ZipReader(new BlobReader(saved), { useWebWorkers: false });
   try {
     const entries = await reader.getEntries();
@@ -24,8 +25,15 @@ test("saving annotations preserves book contents and replaces the previous overl
       return entry.getData(new TextWriter());
     };
     assert.equal(await read("chapter.xhtml"), "<p>Chapter text</p>");
+    const compressed = (entries: typeof originalEntries) => {
+      const chapter = entries.find(entry => entry.filename === "chapter.xhtml");
+      assert.ok(chapter && !chapter.directory);
+      return chapter.getData(new BlobWriter(), { passThrough: true }).then(blob => blob.bytes());
+    };
+    assert.deepEqual(await compressed(entries), await compressed(originalEntries));
     assert.deepEqual(JSON.parse(await read(overlay)).highlights, annotations);
   } finally {
     await reader.close();
+    await source.close();
   }
 });

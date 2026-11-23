@@ -3,42 +3,41 @@ import type {
   SavedReadingPosition,
 } from "./model";
 import type { Location } from "./navigation";
-import { platform } from "#platform";
+import type { ViewerMetadata } from "../platform/types";
+
+export type BookStorage = { key: string; metadata: ViewerMetadata };
 
 let pendingPositionWrite = Promise.resolve();
 
 const getBookPositionKey = (bookKey: string) => `reading-position:${bookKey}`;
 
 function updateBookPosition(
-  bookKey: string,
+  { key, metadata }: BookStorage,
   update: (previous: SavedReadingPosition | undefined) => SavedReadingPosition,
 ) {
   const result = pendingPositionWrite.then(async () => {
-    await platform.writeViewerMetadata(getBookPositionKey(bookKey), update(await getSavedPosition(bookKey)));
+    const positionKey = getBookPositionKey(key);
+    await metadata.write(positionKey, update(await metadata.read<SavedReadingPosition>(positionKey)));
   });
   pendingPositionWrite = result.then(() => undefined, () => undefined);
   return result;
 }
 
-export async function getSavedPosition(bookKey: string) {
-  if (!bookKey) return undefined;
-  return platform.readViewerMetadata<SavedReadingPosition>(getBookPositionKey(bookKey));
+export async function getSavedPosition({ key, metadata }: BookStorage) {
+  await pendingPositionWrite;
+  return metadata.read<SavedReadingPosition>(getBookPositionKey(key));
 }
 
-export async function saveReadingPosition(bookKey: string, detail: Location) {
-  if (!bookKey) return;
-
-  await updateBookPosition(bookKey, (previous) => ({
+export function saveReadingPosition(storage: BookStorage, detail: Location) {
+  return updateBookPosition(storage, (previous) => ({
     cfi: detail.cfi,
     fraction: detail.fraction,
     settings: previous?.settings,
   }));
 }
 
-export async function saveReaderSettings(bookKey: string, settings: ReaderSettings) {
-  if (!bookKey) return;
-
-  await updateBookPosition(bookKey, (previous) => ({
+export function saveReaderSettings(storage: BookStorage, settings: ReaderSettings) {
+  return updateBookPosition(storage, (previous) => ({
     cfi: previous?.cfi,
     fraction: previous?.fraction,
     settings,

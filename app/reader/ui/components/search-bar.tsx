@@ -3,8 +3,7 @@ import type { SearchState } from "../model";
 import { Button, Tooltip } from "./ui";
 import { ArrowLeft, ArrowRight, Highlighter, X } from "lucide-react";
 
-export function SearchBar({ onBack, onClose, onNext, onPrevious, onSearch, state }: {
-  onBack?: () => void;
+export function SearchBar({ onClose, onNext, onPrevious, onSearch, state }: {
   onClose: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -87,7 +86,7 @@ export function SearchBar({ onBack, onClose, onNext, onPrevious, onSearch, state
       <Tooltip label="Close search" side="bottom">
         <Button
           aria-label="Close search"
-          onClick={onBack ?? onClose}
+          onClick={onClose}
         >
           <X size={17} strokeWidth={2.25} aria-hidden="true"/>
         </Button>

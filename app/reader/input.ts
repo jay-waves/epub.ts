@@ -4,7 +4,6 @@ import { WheelInputSession } from "./wheel-input-session";
 import type { ReadingDirection, StepDirection } from "./model";
 import type { ReaderView } from "../renderer";
 import type { Navigation } from "./navigation";
-import { observeRenderedContent } from "./rendered-content";
 import { KineticScroller } from "./kinetic-scroller";
 import { PointerMotion } from "./pointer-motion";
 import type { ReaderCommand } from "./ui/model";
@@ -67,7 +66,7 @@ export function createViewerInput(options: ViewerInputOptions) {
   const inputTargets = new Map<Document, () => void>();
   const bindings = new Map<ReaderView, {
     previousTouchAction: string;
-    stopDocuments: () => void;
+    contentEvents: AbortController;
     stopShellDrag: () => void;
   }>();
   let wheelBoundaryConsumed = false;
@@ -821,18 +820,19 @@ export function createViewerInput(options: ViewerInputOptions) {
     const previousTouchAction = view.style.touchAction;
     view.style.touchAction = "none";
     const stopShellDrag = bindPointerInput(view, document);
-    const stopDocuments = observeRenderedContent(view, ({ doc }, signal) => {
+    const contentEvents = new AbortController();
+    view.observeContent(({ doc }, signal) => {
       bindInputTarget(doc);
       signal.addEventListener("abort", () => unbindInputTarget(doc), { once: true });
-    });
-    bindings.set(view, { previousTouchAction, stopDocuments, stopShellDrag });
+    }, contentEvents.signal);
+    bindings.set(view, { previousTouchAction, contentEvents, stopShellDrag });
   };
 
   const unbindReaderView = (view: ReaderView) => {
     const binding = bindings.get(view);
     if (!binding) return;
     binding.stopShellDrag();
-    binding.stopDocuments();
+    binding.contentEvents.abort();
     if (binding.previousTouchAction) view.style.touchAction = binding.previousTouchAction;
     else view.style.removeProperty("touch-action");
     bindings.delete(view);

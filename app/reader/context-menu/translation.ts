@@ -1,10 +1,10 @@
 import type { TranslationDetail } from "../ui/model";
-import type { ViewerPlatform } from "../../platform/types";
+import type { RequestAi } from "../../platform/types";
 
 type TranslationRequest = { sourceText: string; x: number; y: number };
 
 export function createTranslation(options: {
-  requestAi?: ViewerPlatform["requestAi"];
+  requestAi: RequestAi;
   onUpdate(detail: TranslationDetail): void;
 }) {
   let activeController: AbortController | null = null;
@@ -15,7 +15,6 @@ export function createTranslation(options: {
     activeController = controller;
     options.onUpdate({ ...request, status: "loading" });
     try {
-      if (!options.requestAi) throw new Error("Configure LLM in Settings to translate.");
       const result = await options.requestAi({ text: request.sourceText, task: "translate" }, controller.signal, (translatedText) => {
         if (!controller.signal.aborted) options.onUpdate({ ...request, status: "loading", translatedText });
       });

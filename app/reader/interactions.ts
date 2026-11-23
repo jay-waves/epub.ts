@@ -1,5 +1,4 @@
 import type { Content, ReaderView, ResolvedNavigationTarget } from "../renderer";
-import { observeRenderedContent } from "./rendered-content";
 import {
   consumeReaderEvent,
   eventTargetElement,
@@ -35,11 +34,6 @@ type InteractionOptions = {
   openContentMenu: (event: MouseEvent, content: Content, coordinateSpace: "content" | "viewport") => void;
   openExternal: (href: string) => void;
   updateUi: (state: Partial<ReaderUiState>) => void;
-};
-
-type ViewBinding = {
-  events: AbortController;
-  stopDocuments: () => void;
 };
 
 function isPlainClick(event: MouseEvent | PointerEvent) {
@@ -114,7 +108,7 @@ class CursorHider {
 
 /** Owns link routing and cursor behavior for the reader shell and its documents. */
 export function createInteractions(options: InteractionOptions) {
-  const views = new Map<ReaderView, ViewBinding>();
+  const views = new Map<ReaderView, AbortController>();
   const cursor = new CursorHider();
 
   const bindDoc = (view: ReaderView, doc: Document, index: number, signal: AbortSignal) => {
@@ -177,19 +171,13 @@ export function createInteractions(options: InteractionOptions) {
   const bindView = (view: ReaderView) => {
     if (views.has(view)) return;
     const events = new AbortController();
-    const binding: ViewBinding = {
-      events,
-      stopDocuments: observeRenderedContent(view, ({ doc, index }, signal) => bindDoc(view, doc, index, signal)),
-    };
-    views.set(view, binding);
+    views.set(view, events);
+    view.observeContent(({ doc, index }, signal) => bindDoc(view, doc, index, signal), events.signal);
     cursor.add(view, () => view.hasAttribute("autohide-cursor"), events.signal);
   };
 
   const unbindView = (view: ReaderView) => {
-    const binding = views.get(view);
-    if (!binding) return;
-    binding.events.abort();
-    binding.stopDocuments();
+    views.get(view)?.abort();
     views.delete(view);
   };
 

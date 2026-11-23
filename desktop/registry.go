@@ -95,21 +95,22 @@ func openRegistry(directory string) (*Registry, error) {
 	switch {
 	case err == nil:
 		_ = os.Chmod(registry.path, 0o600)
-		if err := json.Unmarshal(content, &registry.state); err != nil {
+		// Detect retired credentials while decoding the current state.
+		saved := struct {
+			persistentState
+			RetiredAI json.RawMessage `json:"ai"`
+		}{persistentState: registry.state}
+		if err := json.Unmarshal(content, &saved); err != nil {
 			return nil, fmt.Errorf("decode document registry: %w", err)
 		}
+		registry.state = saved.persistentState
 		if registry.state.Version != stateVersion {
 			return nil, fmt.Errorf("unsupported document registry version %d", registry.state.Version)
 		}
 		if registry.state.Documents == nil {
 			registry.state.Documents = make(map[string]Document)
 		}
-		// Retire server-side credentials without exporting or decrypting them.
-		var legacy struct {
-			AI json.RawMessage `json:"ai"`
-		}
-		_ = json.Unmarshal(content, &legacy)
-		migrated := len(legacy.AI) > 0
+		migrated := len(saved.RetiredAI) > 0
 		expiresAt := time.Now().Add(documentCapabilityLifetime)
 		for id, document := range registry.state.Documents {
 			if document.ExpiresAt.IsZero() {
@@ -149,14 +150,10 @@ func (registry *Registry) Register(target string) (Document, error) {
 			continue
 		}
 		if sameDocumentPath(document.Path, canonical) {
+			previous := document
 			if document.Alias == "" {
 				document.Alias = registry.availableAliasLocked(canonical)
-				registry.state.Documents[id] = document
-				if err := registry.writeLocked(); err != nil {
-					return Document{}, err
-				}
 			}
-			previous := document
 			document.ExpiresAt = now.Add(documentCapabilityLifetime)
 			registry.state.Documents[id] = document
 			if err := registry.writeLocked(); err != nil {
@@ -185,22 +182,15 @@ func (registry *Registry) Register(target string) (Document, error) {
 	return document, nil
 }
 
-func (registry *Registry) Document(id string) (Document, bool) {
+func (registry *Registry) DocumentByAlias(alias string) (Document, bool) {
 	registry.mutex.RLock()
 	defer registry.mutex.RUnlock()
-	document, found := registry.state.Documents[id]
-	if !found {
-		for _, candidate := range registry.state.Documents {
-			if candidate.Alias != "" && candidate.Alias == id {
-				document, found = candidate, true
-				break
-			}
+	for _, document := range registry.state.Documents {
+		if document.Alias == alias && !documentExpired(document, time.Now()) {
+			return document, true
 		}
 	}
-	if found && documentExpired(document, time.Now()) {
-		return Document{}, false
-	}
-	return document, found
+	return Document{}, false
 }
 
 func (registry *Registry) RemoveExpired(now time.Time) ([]string, error) {
@@ -292,7 +282,7 @@ func (registry *Registry) availableAliasLocked(target string) string {
 		}
 		used := false
 		for _, document := range registry.state.Documents {
-			if strings.EqualFold(document.Alias, candidate) || document.ID == candidate {
+			if strings.EqualFold(document.Alias, candidate) {
 				used = true
 				break
 			}

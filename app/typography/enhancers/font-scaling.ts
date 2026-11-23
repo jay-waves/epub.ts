@@ -1,5 +1,4 @@
 const READER_STYLES_SELECTOR = "style[data-reader-book-styles]";
-const scaledDocuments = new WeakSet<Document>();
 
 type FontMeasurement = {
   element: HTMLElement;
@@ -20,16 +19,15 @@ const MONO_SELECTOR = 'pre, code, kbd, samp, tt, textarea, .hljs, a[href], [data
  * sizes and relative em/% sizes behave alike.
  */
 export function preservePublisherFontScale(doc: Document) {
-  if (scaledDocuments.has(doc) || !doc.body || !doc.defaultView) return;
-  scaledDocuments.add(doc);
+  if (!doc.body || !doc.defaultView) return;
 
   const readerStyles = Array.from(
     doc.querySelectorAll<HTMLStyleElement>(READER_STYLES_SELECTOR),
   );
   for (const style of readerStyles) style.disabled = true;
 
-  const elements = [doc.body, ...doc.body.querySelectorAll<HTMLElement>("*")];
   const measurements: FontMeasurement[] = [];
+  const mathRoots: HTMLElement[] = [];
   let bodySize = 0;
 
   try {
@@ -37,7 +35,12 @@ export function preservePublisherFontScale(doc: Document) {
     if (!Number.isFinite(bodySize) || bodySize <= 0) return;
     measurements.push({ element: doc.body, size: bodySize });
 
-    for (const element of elements.slice(1)) {
+    for (const element of doc.body.querySelectorAll<HTMLElement>("*")) {
+      const math = element.closest("math, mjx-container");
+      if (math) {
+        if (math === element) mathRoots.push(element);
+        continue;
+      }
       const style = doc.defaultView.getComputedStyle(element);
       const size = Number.parseFloat(style.fontSize);
       if (Number.isFinite(size) && size > 0) measurements.push({
@@ -48,13 +51,9 @@ export function preservePublisherFontScale(doc: Document) {
     for (const style of readerStyles) style.disabled = false;
   }
 
+  // MathML script levels and MathJax glyph geometry own descendant sizes.
+  for (const math of mathRoots) math.style.setProperty("font-size", "var(--reader-math-font-size)", "important");
   for (const { element, size, monospace } of measurements) {
-    const math = element.closest("math, mjx-container");
-    if (math) {
-      if (math === element) element.style.setProperty("font-size", "var(--reader-math-font-size)", "important");
-      // MathML script levels and MathJax glyph geometry own descendant sizes.
-      continue;
-    }
     if (monospace || element.closest(MONO_SELECTOR)) {
       // Use one absolute reader size even for nested links/code and publisher
       // mono text; inherited publisher sizes must not compound or override it.

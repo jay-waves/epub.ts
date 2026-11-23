@@ -1,30 +1,5 @@
 import type { SectionDirection } from "../shared/section-frame";
-
-type ProjectedRect = {
-  bottom: number;
-  left: number;
-  right: number;
-  top: number;
-};
-
-function getFrame(doc: Document) {
-  return doc.defaultView?.frameElement as HTMLElement | null;
-}
-
-/** Projects a rectangle from an EPUB iframe into the reader viewport. */
-function projectDocumentRect(doc: Document, rect: DOMRect): ProjectedRect | undefined {
-  const frame = getFrame(doc);
-  if (!frame) return undefined;
-  const frameRect = frame.getBoundingClientRect();
-  const scaleX = frameRect.width / Math.max(1, frame.offsetWidth);
-  const scaleY = frameRect.height / Math.max(1, frame.offsetHeight);
-  return {
-    bottom: frameRect.top + rect.bottom * scaleY,
-    left: frameRect.left + rect.left * scaleX,
-    right: frameRect.left + rect.right * scaleX,
-    top: frameRect.top + rect.top * scaleY,
-  };
-}
+import { getFrameGeometry } from "../shared/flow-geometry.ts";
 
 /** Resolves a scroll target from current, real DOM geometry instead of cached chapter offsets. */
 function getAnchorTarget(
@@ -33,14 +8,15 @@ function getAnchorTarget(
   rect: DOMRect,
   inset: number,
 ) {
-  const projected = projectDocumentRect(doc, rect);
-  if (!projected) return undefined;
+  const frame = getFrameGeometry(doc);
+  if (!frame) return;
+  const top = frame.rect.top + rect.top * frame.scaleY;
   const viewport = container.getBoundingClientRect();
   const readingEdge = viewport.top + inset;
   const visibleEnd = Math.max(readingEdge, viewport.bottom - inset);
   return {
-    offset: Math.max(0, container.scrollTop + projected.top - readingEdge),
-    visible: projected.top >= readingEdge && projected.top <= visibleEnd,
+    offset: Math.max(0, container.scrollTop + top - readingEdge),
+    visible: top >= readingEdge && top <= visibleEnd,
   };
 }
 
@@ -68,12 +44,10 @@ function getReadingRange(
   inset: number,
   writingMode: SectionDirection["writingMode"],
 ) {
-  const frame = getFrame(doc);
-  if (!frame) return undefined;
-  const frameRect = frame.getBoundingClientRect();
+  const frame = getFrameGeometry(doc);
+  if (!frame) return;
+  const { rect: frameRect, scaleX, scaleY } = frame;
   const viewport = container.getBoundingClientRect();
-  const scaleX = frameRect.width / Math.max(1, frame.offsetWidth);
-  const scaleY = frameRect.height / Math.max(1, frame.offsetHeight);
   const visibleLeft = Math.max(frameRect.left, viewport.left);
   const visibleRight = Math.min(frameRect.right, viewport.right);
   const visibleTop = Math.max(frameRect.top, viewport.top);

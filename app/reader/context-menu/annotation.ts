@@ -2,6 +2,7 @@ import type { ReaderAnnotation } from "../../epub/annotation";
 import { annotationRepository } from "./annotation-repository";
 import type { Content, OverlayDraw, OverlayDrawOptions, ReaderView } from "../../renderer";
 import type { Navigation } from "../navigation";
+import type { BookStorage } from "../storage";
 import { drawAnnotation as drawAnnotationOverlay } from "./annotation-overlay";
 import { createTextContext, type TextContextActionDetail } from "./text-context";
 import type { ReaderUiState } from "../ui/model";
@@ -10,13 +11,13 @@ type PointerCoordinateSpace = "content" | "viewport";
 
 type AnnotationOptions = {
   closeAnnotation: () => void;
-  getBookKey: () => string;
+  getStorage: () => BookStorage | null;
   getNavigation: () => Navigation | null;
   getProgress: () => number;
   getView: () => ReaderView | null;
   getTranslationEnabled: () => boolean;
   getLlmEnabled: () => boolean;
-  requestAi?: import("../../platform/types").ViewerPlatform["requestAi"];
+  requestAi: import("../../platform/types").RequestAi;
   openExternal: (url: string) => void;
   onUnsaved: () => void;
   updateUi: (state: Partial<ReaderUiState>) => void;
@@ -296,9 +297,9 @@ export function createAnnotations(options: AnnotationOptions) {
     });
   };
 
-  const restore = async (view: ReaderView, bookKey: string) => {
-    const savedHighlights = await annotationRepository.load(bookKey);
-    if (options.getView() !== view || options.getBookKey() !== bookKey) return;
+  const restore = async (view: ReaderView, storage: BookStorage) => {
+    const savedHighlights = await annotationRepository.load(storage);
+    if (options.getView() !== view || options.getStorage() !== storage) return;
 
     let shouldPersist = false;
     const sectionFractions = options.getNavigation()?.fractions() ?? [];
@@ -317,9 +318,9 @@ export function createAnnotations(options: AnnotationOptions) {
         return { ...annotation, index, fraction };
       }),
     );
-    if (options.getView() !== view || options.getBookKey() !== bookKey) return;
+    if (options.getView() !== view || options.getStorage() !== storage) return;
 
-    if (shouldPersist) await annotationRepository.replace(bookKey, restoredHighlights);
+    if (shouldPersist) await annotationRepository.replace(storage, restoredHighlights);
   };
 
   const markUnsaved = () => {
@@ -331,15 +332,15 @@ export function createAnnotations(options: AnnotationOptions) {
     target?: Pick<TextSelection, "index" | "range">,
   ) => {
     const view = options.getView();
-    const bookKey = options.getBookKey();
-    if (!view || !bookKey) return false;
+    const storage = options.getStorage();
+    if (!view || !storage) return false;
 
     const previous = annotationRepository.getByCfi(highlight.value);
     const annotation = { ...highlight, updatedAt: Date.now() };
     markUnsaved();
     // Publish the new logical value before painting it, so overlay callbacks
     // and persistence always observe the same annotation revision.
-    const persistence = annotationRepository.put(bookKey, annotation);
+    const persistence = annotationRepository.put(storage, annotation);
     await Promise.all([
       !previous || !hasSameAppearance(previous, annotation)
         ? view.addAnnotation(annotation, false, target && {
@@ -354,12 +355,12 @@ export function createAnnotations(options: AnnotationOptions) {
 
   const deleteHighlight = async (highlight: ReaderAnnotation) => {
     const view = options.getView();
-    const bookKey = options.getBookKey();
-    if (!view || !bookKey) return;
+    const storage = options.getStorage();
+    if (!view || !storage) return;
 
     markUnsaved();
     await view.deleteAnnotation(highlight);
-    await annotationRepository.remove(bookKey, highlight.id);
+    await annotationRepository.remove(storage, highlight.id);
     options.updateUi({ annotation: null });
     textContext.close();
   };
@@ -386,9 +387,9 @@ export function createAnnotations(options: AnnotationOptions) {
 
   const highlightSelectedText = async (selection: TextSelection) => {
     const view = options.getView();
-    const bookKey = options.getBookKey();
+    const storage = options.getStorage();
     const navigation = options.getNavigation();
-    if (!view || !bookKey || !navigation) return;
+    if (!view || !storage || !navigation) return;
     const range = selection.range.cloneRange();
     const compare = (left: Range, leftEnd: boolean, right: Range, rightEnd: boolean) => {
       const a = left.cloneRange();
@@ -436,7 +437,7 @@ export function createAnnotations(options: AnnotationOptions) {
       updatedAt: createdAt,
     };
     markUnsaved();
-    const persistence = annotationRepository.replace(bookKey, [
+    const persistence = annotationRepository.replace(storage, [
       ...annotationRepository.all().filter(item => !merged.includes(item)), annotation,
     ]);
     await Promise.all(merged.map(item => view.deleteAnnotation(item)));
@@ -452,8 +453,8 @@ export function createAnnotations(options: AnnotationOptions) {
     point = getViewportCenter(),
   ) => {
     const view = options.getView();
-    const bookKey = options.getBookKey();
-    if (!view || !bookKey) return;
+    const storage = options.getStorage();
+    if (!view || !storage) return;
 
     if (context.highlight && !context.selection) {
       const target = options.getNavigation()?.resolve(context.highlight.value);

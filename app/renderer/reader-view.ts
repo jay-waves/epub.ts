@@ -96,7 +96,6 @@ export type Book = {
     sections: BookSection[]
     splitTOCHref: (href?: string) => [path: string, fragment?: string]
     toc?: TocItem[]
-    transformTarget: EventTarget
 }
 
 export type Content = {
@@ -121,17 +120,16 @@ export type Decoration = {
 }
 
 type LoadedContent = Content & { overlay: Overlay }
+type ContentDocument = Pick<Content, 'doc' | 'index'>
 
 type ViewEvents = {
-    'create-overlay': { index: number }
     'draw-annotation': {
         annotation: ReaderAnnotation
         doc: Document
         draw: <Options extends OverlayDrawOptions>(func: OverlayDraw<Options>, options?: Options) => void
         range: Range
     }
-    load: { doc: Document, index: number }
-    unload: { doc: Document }
+    'section-load': ContentDocument
     relocate: RelocateDetail
     'show-annotation': { index: number, range?: Range, value: string, point?: { x: number, y: number } }
 }
@@ -170,7 +168,15 @@ export class ReaderView extends HTMLElement {
         this.#wireRenderer(this.renderer, signal)
         await this.renderer.open(book)
         this.#root.append(this.renderer)
-
+    }
+    observeContent(bind: (content: ContentDocument, signal: AbortSignal) => void, signal: AbortSignal) {
+        const attach = (content: ContentDocument) => {
+            const documentSignal = this.#contents.get(content.doc)?.signal
+            if (documentSignal && !documentSignal.aborted && !signal.aborted)
+                bind(content, AbortSignal.any([documentSignal, signal]))
+        }
+        this.addEventListener('section-load', event => attach(event.detail), { signal })
+        this.renderer?.getContents().forEach(attach)
     }
     #wireRenderer(renderer: Renderer, signal: AbortSignal) {
         const events = new AbortController()
@@ -188,10 +194,10 @@ export class ReaderView extends HTMLElement {
             }
         }
         renderer.setAttribute('exportparts', 'filter')
-        renderer.addEventListener('load', event =>
+        renderer.addEventListener('section-load', event =>
             this.#onLoad((event as CustomEvent<{ doc: Document, index: number }>).detail),
         { signal: rendererSignal })
-        renderer.addEventListener('unload', event =>
+        renderer.addEventListener('section-unload', event =>
             this.#onUnload((event as CustomEvent<{ doc: Document }>).detail),
         { signal: rendererSignal })
         renderer.addEventListener('relocate', e => {
@@ -320,12 +326,11 @@ export class ReaderView extends HTMLElement {
         return this.dispatchEvent(new CustomEvent(name, { detail, cancelable }))
     }
     #onLoad({ doc, index }: { doc: Document, index: number }) {
-        this.#emit('load', { doc, index })
+        this.#emit('section-load', { doc, index })
     }
     #onUnload(detail: { doc: Document }) {
         this.#contents.get(detail.doc)?.abort()
         this.#contents.delete(detail.doc)
-        this.#emit('unload', detail)
     }
     async addAnnotation(annotation: ReaderAnnotation, remove = false, target?: { index: number, range: Range }) {
         const navigation = this.navigation
@@ -409,7 +414,6 @@ export class ReaderView extends HTMLElement {
             if (resolved?.index === index)
                 this.#paintAnnotation(annotation, index, resolved.anchor)
         }
-        this.#emit('create-overlay', { index })
     }
     addDecoration(index: number, decoration: Decoration) {
         const decorations = this.#decorations.get(index)

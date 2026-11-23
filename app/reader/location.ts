@@ -6,9 +6,9 @@ type Section = {
   size?: number;
 };
 
-type SplitHref = (href?: string) => [path: string, fragment?: string] | Promise<[path: string, fragment?: string]>;
+type SplitHref = (href?: string) => [path: string, fragment?: string];
 type GetFragment = (doc: Document, id?: string) => Element | null;
-type TocGroup = { items?: Array<{ fragment?: string; item: TocItem }>; prev?: TocItem };
+type TocGroup = { items: Array<{ fragment?: string; item: TocItem }>; prev?: TocItem };
 
 export type SectionLocation = {
   fraction: number;
@@ -26,47 +26,27 @@ function flatten(items: TocItem[]): TocItem[] {
 
 /** Resolves the nearest TOC or page-list item for a rendered range. */
 export class TocIndex {
-  #ids?: string[];
-  #map = new Map<string, TocGroup>();
-  #getFragment?: GetFragment;
+  readonly #groups: Array<TocGroup | undefined>;
 
-  async init({
-    toc,
-    ids,
-    splitHref,
-    getFragment,
-  }: {
-    toc: TocItem[];
-    ids: string[];
-    splitHref: SplitHref;
-    getFragment: GetFragment;
-  }) {
+  constructor(toc: TocItem[], ids: string[], splitHref: SplitHref, private readonly getFragment: GetFragment) {
     const items = flatten(toc);
-    const grouped = new Map<string, Required<Pick<TocGroup, "items">> & Pick<TocGroup, "prev">>();
+    const grouped = new Map<string, TocGroup>();
     for (const [index, item] of items.entries()) {
-      const [id, fragment] = await splitHref(item.href) ?? [];
+      const [id, fragment] = splitHref(item.href);
       const value = { fragment, item };
       const group = grouped.get(id);
       if (group) group.items.push(value);
       else grouped.set(id, { prev: items[index - 1], items: [value] });
     }
 
-    const map = new Map<string, TocGroup>();
-    for (const [index, id] of ids.entries()) {
-      map.set(id, grouped.get(id) ?? map.get(ids[index - 1]) ?? {});
-    }
-    this.#ids = ids;
-    this.#map = map;
-    this.#getFragment = getFragment;
+    let previous: TocGroup | undefined;
+    this.#groups = ids.map((id) => (previous = grouped.get(id) ?? previous));
   }
 
-  get(index: number, range?: Range): TocItem | null | undefined {
-    const id = this.#ids?.[index];
-    if (!this.#ids || id === undefined) return undefined;
-    const group = this.#map.get(id);
-    if (!group) return null;
+  get(index: number, range?: Range): TocItem | undefined {
+    const group = this.#groups[index];
+    if (!group) return;
     const { prev, items } = group;
-    if (!items) return prev;
     if (!range || (items.length === 1 && !items[0]?.fragment)) return items[0]?.item;
 
     const doc = range.startContainer.ownerDocument;
@@ -77,7 +57,7 @@ export class TocIndex {
     // active item is the last heading at or before the viewport start.
     const readingEdge = readingEdgeRange(range);
     for (const [itemIndex, { fragment }] of items.entries()) {
-      const element = this.#getFragment?.(doc, fragment);
+      const element = this.getFragment(doc, fragment);
       if (element && readingEdge.comparePoint(element, 0) > 0) {
         return items[itemIndex - 1]?.item ?? prev;
       }

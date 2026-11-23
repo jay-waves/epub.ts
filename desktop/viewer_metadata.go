@@ -100,7 +100,7 @@ func (app *App) handleViewerMetadata(
 			return
 		}
 		if !found {
-			response.WriteHeader(http.StatusNotFound)
+			response.WriteHeader(http.StatusNoContent)
 			return
 		}
 		writeJSON(response, http.StatusOK, struct {

@@ -1,5 +1,4 @@
 const EPUB_NAMESPACE = "http://www.idpf.org/2007/ops";
-const processedDocuments = new WeakSet<Document>();
 const MEDIA_PARENT_TAGS = new Set(["a", "div", "p", "figure", "section", "article", "aside", "li"]);
 const NOTE_CONTAINER_TAGS = new Set(["aside", "details", "section", "article", "div", "li"]);
 
@@ -21,9 +20,6 @@ const CLASS_ROLE_FRAGMENTS = {
 } as const;
 
 export function markReaderSemantics(doc: Document) {
-  if (processedDocuments.has(doc)) return;
-  processedDocuments.add(doc);
-
   const root = doc.body ?? doc.documentElement;
   for (const element of root.getElementsByTagName("*")) classifyElement(element);
 }
@@ -36,7 +32,12 @@ function classifyElement(element: Element) {
 
   if (tagName === "figcaption" || tagName === "caption") roles.add("caption");
   if (tagName === "figure") roles.add("figure");
-  if (element.getAttribute("role")?.split(/\s+/u).includes("heading")) roles.add("heading");
+  const ariaRoles = element.getAttribute("role")?.split(/\s+/u) ?? [];
+  if (ariaRoles.includes("heading")) roles.add("heading");
+  if (ariaRoles.includes("doc-footnote") || ariaRoles.includes("doc-endnote")) {
+    roles.add("note");
+    roles.add("footnote");
+  }
   if (hasEpubRole(epubTypes, "caption")) roles.add("caption");
   if (hasEpubRole(epubTypes, "heading")) roles.add("heading");
   if (hasEpubRole(epubTypes, "note")) {

@@ -314,7 +314,7 @@ export class ReflowableSpine {
   #initialize({ index, view }: SpineEntry<SectionFrame>) {
     if (!this.#options.continuous()) view.element.style.position = "relative";
     view.element.style.removeProperty("visibility");
-    this.#options.host.dispatchEvent(new CustomEvent("load", {
+    this.#options.host.dispatchEvent(new CustomEvent("section-load", {
       detail: { doc: view.document, index },
     }));
     this.#options.host.dispatchEvent(new CustomEvent("request-overlay", {
@@ -329,7 +329,7 @@ export class ReflowableSpine {
   #destroy(view: SectionFrame) {
     let doc: Document | undefined;
     try { doc = view.document; } catch { /* The iframe may not have loaded. */ }
-    if (doc) this.#options.host.dispatchEvent(new CustomEvent("unload", { detail: { doc } }));
+    if (doc) this.#options.host.dispatchEvent(new CustomEvent("section-unload", { detail: { doc } }));
     if (this.#currentView === view) this.#currentView = undefined;
     view.destroy();
     view.element.remove();

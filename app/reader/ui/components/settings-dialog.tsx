@@ -1,18 +1,14 @@
 import { TranslationSettings } from "./translation-settings";
 import { useEffect, useState } from "react";
 import type { AdvancedReaderSettings, SettingsActions } from "../../advanced-settings";
-import type { ViewerPlatform } from "../../../platform/types";
 import { Dialog } from "./ui";
 import { LlmSettings } from "./llm-settings";
 
-export function SettingsDialog({ open, settings, actions, onClose, requestAi, getAiConfig, setAiConfig }: {
+export function SettingsDialog({ open, settings, actions, onClose }: {
   open: boolean;
   settings: AdvancedReaderSettings;
   actions: SettingsActions;
   onClose: () => void;
-  requestAi?: ViewerPlatform["requestAi"];
-  getAiConfig?: ViewerPlatform["getAiConfig"];
-  setAiConfig?: ViewerPlatform["setAiConfig"];
 }) {
   const [values, setValues] = useState(() => fields(settings));
   const [translationEnabled, setTranslationEnabled] = useState(settings.translationEnabled);
@@ -28,7 +24,7 @@ export function SettingsDialog({ open, settings, actions, onClose, requestAi, ge
 
   const update = (key: keyof ReturnType<typeof fields>, value: string) => {
     setValues((current) => ({ ...current, [key]: value }));
-    void commit(key, value, actions);
+    void commit(key, value, actions).catch(() => setError("Could not apply reader settings."));
   };
   const reset = async () => {
     try {
@@ -50,8 +46,8 @@ export function SettingsDialog({ open, settings, actions, onClose, requestAi, ge
         <label className="settings-field"><span>Text Alignment</span><select value={values.alignment} onChange={(event) => update("alignment", event.target.value)}><option value="auto">Auto</option><option value="start">Start</option><option value="justify">Justify</option></select></label>
       </section>
       {open ? <>
-        <LlmSettings enabled={llmEnabled} onEnabledChange={(value) => { setLlmEnabled(value); void actions.setLlmEnabled(value); }} requestAi={requestAi} getAiConfig={getAiConfig} setAiConfig={setAiConfig} />
-        <TranslationSettings enabled={translationEnabled} llmEnabled={llmEnabled} onEnabledChange={(value) => { setTranslationEnabled(value); void actions.setTranslationEnabled(value); }} getAiConfig={getAiConfig} setAiConfig={setAiConfig} />
+        <LlmSettings enabled={llmEnabled} onEnabledChange={(value) => { setLlmEnabled(value); void actions.setLlmEnabled(value); }} />
+        <TranslationSettings enabled={translationEnabled} llmEnabled={llmEnabled} onEnabledChange={(value) => { setTranslationEnabled(value); void actions.setTranslationEnabled(value); }} />
       </> : null}
       {error ? <p role="alert" className="settings-error">{error}</p> : null}
     </div>
@@ -67,10 +63,8 @@ function fields(settings: AdvancedReaderSettings) {
 }
 
 async function commit(key: keyof ReturnType<typeof fields>, value: string, actions: SettingsActions) {
-  try {
-    if (key === "serif") return actions.setSerifFont(value);
-    if (key === "sans") return actions.setSansFont(value);
-    if (key === "mono") return actions.setMonoFont(value);
-    if (key === "alignment" && (value === "auto" || value === "start" || value === "justify")) return actions.setTextAlignment(value);
-  } catch { /* The field remains visibly empty until a valid value is entered. */ }
+  if (key === "serif") return actions.setSerifFont(value);
+  if (key === "sans") return actions.setSansFont(value);
+  if (key === "mono") return actions.setMonoFont(value);
+  if (value === "auto" || value === "start" || value === "justify") return actions.setTextAlignment(value);
 }

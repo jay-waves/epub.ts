@@ -21,7 +21,7 @@ type TextContextOptions<Context> = {
   closeAnnotation: () => void;
   getTranslationEnabled: () => boolean;
   getLlmEnabled: () => boolean;
-  requestAi?: import("../../platform/types").ViewerPlatform["requestAi"];
+  requestAi: import("../../platform/types").RequestAi;
   openExternal: (url: string) => void;
   onAction: (detail: TextContextActionDetail<Context>) => void;
   onClose: () => void;
@@ -34,7 +34,7 @@ export function createTextContext<Context>(options: TextContextOptions<Context>)
     requestAi: options.requestAi,
     onUpdate: (detail) => options.updateUi({ translation: detail }),
   });
-  const cancelTranslation = () => remoteTranslation.cancel();
+  const { cancel: cancelTranslation, translate } = remoteTranslation;
   let current: TextContextRequest<Context> | null = null;
 
   const clear = () => {
@@ -54,7 +54,7 @@ export function createTextContext<Context>(options: TextContextOptions<Context>)
     if (!request) return;
     switch (action) {
       case "llm":
-        if (!options.getLlmEnabled() || !options.requestAi) break;
+        if (!options.getLlmEnabled()) break;
         cancelTranslation();
         options.closeAnnotation();
         options.updateUi({ translation: null, llm: { text: request.text, ...request.point } });
@@ -66,10 +66,10 @@ export function createTextContext<Context>(options: TextContextOptions<Context>)
         if (!options.getTranslationEnabled()) break;
         options.closeAnnotation();
         options.updateUi({ llm: null });
-        cancelTranslation();
         if (options.getLlmEnabled()) {
-          void remoteTranslation.translate({ sourceText: request.text, ...request.point });
+          void translate({ sourceText: request.text, ...request.point });
         } else {
+          cancelTranslation();
           options.updateUi({ translation: null });
           options.openExternal(googleTranslationUrl(request.text));
         }
@@ -100,7 +100,7 @@ export function createTextContext<Context>(options: TextContextOptions<Context>)
           canHighlight: request.canHighlight,
           canTranslate: options.getTranslationEnabled(),
           translationExternal: !options.getLlmEnabled(),
-          canAskLlm: options.getLlmEnabled() && Boolean(options.requestAi),
+          canAskLlm: options.getLlmEnabled(),
           ...request.point,
         },
         onAction: handleAction,

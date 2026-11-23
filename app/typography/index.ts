@@ -8,9 +8,7 @@ import { enhanceTypography } from "./enhancers/typography";
 import { enhanceTables } from "./enhancers/tables";
 
 export { clearMathCache } from "./enhancers/math";
-export { installTypographyNormalization } from "./normalization";
-
-const footnotesLabeledDocs = new WeakSet<Document>();
+export { normalizePublicationCss } from "./normalization";
 
 function normalizeInlineText(value: string) {
   return value.replace(/\s+/g, " ").trim();
@@ -27,14 +25,20 @@ export async function prepareTypography(doc: Document, options: {
 
   applyDocumentLanguage(doc, options.language);
 
-  if (!options.reflowable) return;
+  if (!options.reflowable || !doc.body) return;
 
   const fontsReady = loadDocumentFonts(doc, options.fontQueries);
   const mathReady = doc.querySelector('math[display="block"]')
     ? prepareMathRenderer()
     : null;
-  const highlighterReady = doc.querySelector("pre")
-    ? import("./enhancers/highlighter")
+  const codeBlocks = doc.querySelectorAll<HTMLElement>("pre");
+  const highlighting = codeBlocks.length
+    ? import("./enhancers/highlighter").then(async ({ highlightReaderCodeBlocks }) => {
+      await fontsReady;
+      highlightReaderCodeBlocks(codeBlocks, options.signal);
+    }).catch((error) => {
+      console.warn("Failed to load syntax highlighting; keeping the original code blocks.", error);
+    })
     : null;
 
   mapInlinePublisherFontFamilies(doc);
@@ -44,20 +48,14 @@ export async function prepareTypography(doc: Document, options: {
   enhanceTables(doc, options.paginated, options.signal);
   labelFootnotes(doc);
   prepareImages(doc, options.signal);
-  const codeBlocks = prepareReaderCodeBlocks(doc);
+  for (const block of codeBlocks) trimTrailingWhitespace(block);
 
   await fontsReady;
   if (options.signal.aborted) return;
 
-  const isCurrent = () => !options.signal.aborted;
-
   await Promise.all([
-    renderMathDocument(doc, isCurrent, mathReady ?? undefined),
-    highlighterReady?.then((highlighter) => {
-      highlighter.highlightReaderCodeBlocks(doc, codeBlocks, isCurrent);
-    }).catch((error) => {
-      console.warn("Failed to load syntax highlighting; keeping the original code blocks.", error);
-    }),
+    renderMathDocument(doc, options.signal, mathReady ?? undefined),
+    highlighting,
   ]);
 }
 
@@ -98,51 +96,21 @@ function mapInlinePublisherFontFamilies(doc: Document) {
   }
 }
 
-function prepareReaderCodeBlocks(doc: Document) {
-  const codeBlocks = Array.from(doc.querySelectorAll<HTMLElement>("pre"));
-  for (const block of codeBlocks) trimTrailingWhitespace(block);
-  return codeBlocks;
-}
-
 function trimTrailingWhitespace(block: HTMLElement) {
-  const target = block.childElementCount === 1 && block.firstElementChild?.tagName === "CODE"
+  const target = block.childElementCount === 1 && block.firstElementChild?.localName === "code"
     ? block.firstElementChild as HTMLElement
     : block;
 
   while (target.lastChild?.nodeType === Node.TEXT_NODE) {
     const lastTextNode = target.lastChild as Text;
     const trimmedValue = lastTextNode.data.replace(/(?:\r?\n[^\S\r\n]*)+$/u, "");
-    if (trimmedValue === lastTextNode.data) break;
-    if (trimmedValue) {
-      lastTextNode.data = trimmedValue;
+    if (trimmedValue.trim()) {
+      if (trimmedValue !== lastTextNode.data) lastTextNode.data = trimmedValue;
       break;
     }
     target.removeChild(lastTextNode);
   }
 
-  while (target.lastChild?.nodeType === Node.TEXT_NODE && !(target.lastChild as Text).data.trim()) {
-    target.removeChild(target.lastChild);
-  }
-}
-
-function getFootnoteTargets(doc: Document) {
-  return Array.from(
-    doc.querySelectorAll<HTMLElement>(
-      [
-        `aside[epub\\:type~="footnote"]`,
-        `aside[epub\\:type~="endnote"]`,
-        `aside[epub\\:type~="rearnote"]`,
-        `aside[role~="doc-footnote"]`,
-        `aside[role~="doc-endnote"]`,
-        `li[epub\\:type~="footnote"]`,
-        `li[epub\\:type~="endnote"]`,
-        `li[epub\\:type~="rearnote"]`,
-        `li[role~="doc-footnote"]`,
-        `li[role~="doc-endnote"]`,
-        `[data-reader-role~="footnote"]`,
-      ].join(","),
-    ),
-  );
 }
 
 function isNoteref(anchor: HTMLAnchorElement) {
@@ -166,8 +134,6 @@ function setFootnoteTargetMetadata(element: HTMLElement, label: string) {
 }
 
 function labelFootnotes(doc: Document) {
-  if (footnotesLabeledDocs.has(doc)) return;
-
   const labelsByTargetId = new Map<string, string>();
   Array.from(doc.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(isNoteref).forEach((anchor, index) => {
     if (anchor.querySelector("img.epub-footnote, img[alt]")) {
@@ -194,12 +160,8 @@ function labelFootnotes(doc: Document) {
     setFootnoteTargetMetadata(target, label);
   }
 
-  getFootnoteTargets(doc).forEach((element, index) => {
-    setFootnoteTargetMetadata(
-      element,
-      labelsByTargetId.get(element.id) || normalizeFootnoteLabel(element.textContent || undefined, index + 1),
-    );
+  doc.querySelectorAll<HTMLElement>('[data-reader-role~="footnote"]').forEach((element, index) => {
+    if (!labelsByTargetId.has(element.id))
+      setFootnoteTargetMetadata(element, normalizeFootnoteLabel(element.textContent || undefined, index + 1));
   });
-
-  footnotesLabeledDocs.add(doc);
 }

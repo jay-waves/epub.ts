@@ -1,15 +1,11 @@
 import hljs from "highlight.js/lib/common";
 
-const enhancedDocuments = new WeakSet<Document>();
 const MAX_AUTO_HIGHLIGHT_LENGTH = 20_000;
-export function highlightReaderCodeBlocks(
-  doc: Document,
-  codeBlocks: HTMLElement[],
-  isCurrent: () => boolean,
-) {
-  if (!isCurrent() || enhancedDocuments.has(doc)) return;
-  enhancedDocuments.add(doc);
-  for (const block of codeBlocks) highlightCodeBlock(block);
+export function highlightReaderCodeBlocks(codeBlocks: NodeListOf<HTMLElement>, signal: AbortSignal) {
+  for (const block of codeBlocks) {
+    if (signal.aborted) return;
+    highlightCodeBlock(block);
+  }
 }
 
 function highlightCodeBlock(block: HTMLElement) {
@@ -40,7 +36,7 @@ function collectCodeText(node: Node): string {
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
 
   const element = node as HTMLElement;
-  if (element.tagName === "BR") return "\n";
+  if (element.localName === "br") return "\n";
 
   let output = "";
   for (const child of element.childNodes) output += collectCodeText(child);
@@ -54,7 +50,7 @@ function countLineBreaks(value: string) {
 function resolveCodeBlockTarget(block: HTMLElement) {
   if (block.childElementCount !== 1) return block;
   const onlyChild = block.firstElementChild;
-  return onlyChild?.tagName === "CODE" ? onlyChild as HTMLElement : block;
+  return onlyChild?.localName === "code" ? onlyChild as HTMLElement : block;
 }
 
 function resolveHighlightLanguage(block: HTMLElement, codeElement: HTMLElement) {

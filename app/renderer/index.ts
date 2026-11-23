@@ -1,9 +1,6 @@
 import type { ReaderView as BaseView } from "./reader-view.js";
 
 export { Overlay } from "./shared/overlay";
-export { FixedRenderer } from "./fixed/fixed-renderer.js";
-export { PaginatedRenderer } from "./paginated/paginated-renderer.js";
-export { ScrolledRenderer } from "./scrolled/scrolled-renderer.js";
 export type { OverlayDraw, OverlayDrawOptions } from "./shared/overlay";
 export type {
   Book,

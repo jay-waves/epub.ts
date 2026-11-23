@@ -14,16 +14,17 @@ func TestDocumentRoutesExposeOnlyEpubOperations(t *testing.T) {
 	if err := os.WriteFile(path, []byte("epub"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	document := Document{ID: "document", Path: path, ExpiresAt: time.Now().Add(time.Hour)}
+	document := Document{ID: "document", Alias: "book.epub", Path: path, ExpiresAt: time.Now().Add(time.Hour)}
 	app := &App{
 		registry:  &Registry{state: persistentState{Documents: map[string]Document{document.ID: document}}},
 		resources: make(map[string]*Resource),
 	}
 
-	assertDocumentStatus(t, app, http.MethodHead, "/api/documents/document", http.StatusOK)
-	assertDocumentStatus(t, app, http.MethodPut, "/api/documents/document", http.StatusMethodNotAllowed)
-	assertDocumentStatus(t, app, http.MethodPost, "/api/documents/document/copy", http.StatusNotFound)
-	assertDocumentStatus(t, app, http.MethodPost, "/api/documents/document/annotations", http.StatusMethodNotAllowed)
+	assertDocumentStatus(t, app, http.MethodHead, "/api/documents/document", http.StatusNotFound)
+	assertDocumentStatus(t, app, http.MethodHead, "/api/documents/book.epub", http.StatusOK)
+	assertDocumentStatus(t, app, http.MethodPut, "/api/documents/book.epub", http.StatusMethodNotAllowed)
+	assertDocumentStatus(t, app, http.MethodPost, "/api/documents/book.epub/copy", http.StatusNotFound)
+	assertDocumentStatus(t, app, http.MethodPost, "/api/documents/book.epub/annotations", http.StatusMethodNotAllowed)
 }
 
 func TestStatusReportsDaemonBuild(t *testing.T) {

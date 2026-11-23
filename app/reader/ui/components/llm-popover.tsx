@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, MessageSquareMore, Pencil, Send, X } from "lucide-react";
-import type { AiMessage, ViewerPlatform } from "../../../platform/types";
+import type { AiMessage } from "../../../platform/types";
+import { browserAiCapabilities } from "../../../platform/browser-ai";
 import { usePointPopover } from "./use-point-popover";
 import { PopoverResizeHandle } from "./popover-resize-handle";
 
-export function LlmPopover({ detail, requestAi, onClose }: {
+export function LlmPopover({ detail, onClose }: {
   detail: { text: string; x: number; y: number };
-  requestAi: NonNullable<ViewerPlatform["requestAi"]>;
   onClose(): void;
 }) {
   const [text, setText] = useState(() => `${detail.text.trim().slice(0, 4000).split(/\r?\n/).map((line) => `> ${line}`).join("\n")}\n\n`);
@@ -51,7 +51,7 @@ export function LlmPopover({ detail, requestAi, onClose }: {
     setError("");
     setText("");
     try {
-      const answer = await requestAi({ text: prompt, history: history.current }, active.signal, (reply) => {
+      const answer = await browserAiCapabilities.requestAi({ text: prompt, history: history.current }, active.signal, (reply) => {
         if (!active.signal.aborted) setText(reply);
       });
       if (active.signal.aborted) return;

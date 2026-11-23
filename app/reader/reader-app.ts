@@ -16,11 +16,7 @@ import {
   READER_FONT_SIZE_STEP,
   READER_LAYOUT_LEVEL_STEP,
 } from "./settings";
-import {
-  createAnnotatedEpub,
-  getEpubBlob,
-  readEmbeddedAnnotations,
-} from "../epub/annotation";
+import { readEmbeddedAnnotations } from "../epub/annotation";
 import { createView } from "../renderer";
 import type { ReaderView, TocItem } from "../renderer";
 import { getBookKey } from "../epub/metadata";
@@ -41,6 +37,7 @@ import {
   saveReaderSettings,
   saveReadingPosition,
 } from "./storage";
+import type { BookStorage } from "./storage";
 import type { ReaderSettings, ReadingDirection } from "./model";
 import type { Location } from "./navigation";
 import type { DockAction, ReaderCommand, ReaderUiActions, ReaderUiState } from "./ui/model";
@@ -51,6 +48,7 @@ import { createRenderState } from "./render";
 import { Reader } from "./lifecycle";
 import { getReaderFontQueries, preloadReaderFonts } from "../typography/fonts";
 import { platform } from "#platform";
+import { browserAiCapabilities } from "../platform/browser-ai";
 import type { PlatformDocument } from "../platform/types";
 import { startupTrace } from "../startup-trace";
 import "./ui/reader.css";
@@ -68,7 +66,7 @@ type ViewerRuntime = {
 };
 
 type BookSession = {
-  bookKey: string;
+  storage: BookStorage | null;
   document: PlatformDocument | null;
   tocItem: TocItem | null;
   tocIntent: TocItem | null;
@@ -120,7 +118,7 @@ let readerRoot: HTMLDivElement;
 let renderState: ReturnType<typeof createRenderState>;
 const initialDocumentTitle = document.title;
 const session: BookSession = {
-  bookKey: "",
+  storage: null,
   document: null,
   tocItem: null,
   tocIntent: null,
@@ -151,13 +149,13 @@ const SCROLL_EDGE_FEEDBACK_COOLDOWN_MS = 900;
 
 const annotationState = createAnnotations({
   closeAnnotation: () => closeAnnotation(),
-  getBookKey: () => session.bookKey,
+  getStorage: () => session.storage,
   getNavigation,
   getProgress: () => session.progress,
   getView,
   getTranslationEnabled: () => advancedSettings.value.translationEnabled,
   getLlmEnabled: () => advancedSettings.value.llmEnabled,
-  requestAi: platform.requestAi,
+  requestAi: browserAiCapabilities.requestAi,
   openExternal: platform.openExternal,
   onUnsaved: markBookChanged,
   updateUi,
@@ -204,12 +202,12 @@ function updateBookInfo() {
 const POSITION_SAVE_DELAY_MS = 350;
 let pendingPositionWrite = Promise.resolve();
 let pendingTocNavigation = Promise.resolve();
-let pendingPosition: { bookKey: string; detail: Location } | undefined;
+let pendingPosition: { storage: BookStorage; detail: Location } | undefined;
 let positionSaveTimer: number | undefined;
 
-async function persistReadingPosition(bookKey: string, detail: Location) {
+async function persistReadingPosition(storage: BookStorage, detail: Location) {
   try {
-    await saveReadingPosition(bookKey, detail);
+    await saveReadingPosition(storage, detail);
   } catch (error) {
     console.warn("Failed to save reading position.", error);
   }
@@ -220,16 +218,15 @@ function flushPositionSave() {
   positionSaveTimer = undefined;
   if (!pendingPosition) return pendingPositionWrite;
 
-  const { bookKey, detail } = pendingPosition;
+  const { storage, detail } = pendingPosition;
   pendingPosition = undefined;
-  const result = pendingPositionWrite.then(() => persistReadingPosition(bookKey, detail));
-  pendingPositionWrite = result.then(() => undefined, () => undefined);
-  return result;
+  pendingPositionWrite = persistReadingPosition(storage, detail);
+  return pendingPositionWrite;
 }
 
 function queuePositionSave(detail: Location) {
-  if (!session.bookKey || session.restoring) return;
-  pendingPosition = { bookKey: session.bookKey, detail };
+  if (!session.storage || session.restoring) return;
+  pendingPosition = { storage: session.storage, detail };
   window.clearTimeout(positionSaveTimer);
   positionSaveTimer = window.setTimeout(() => { void flushPositionSave(); }, POSITION_SAVE_DELAY_MS);
 }
@@ -289,8 +286,9 @@ function updateDock() {
 }
 
 async function saveAnnotatedBook() {
-  const { bookKey, document } = session;
-  if (!bookSave.dirty || !bookKey || !document) return;
+  const { storage, document } = session;
+  const reader = runtime.reader;
+  if (!bookSave.dirty || !storage || !document || !reader) return;
 
   try {
     await bookSave.save(async () => {
@@ -302,9 +300,8 @@ async function saveAnnotatedBook() {
     }, async target => {
       const highlights = annotationState.getAll();
       if ("saveAnnotations" in target) return target.saveAnnotations(highlights);
-      const sourceBlob = await getEpubBlob(document.sourceUrl);
-      const blob = await createAnnotatedEpub(sourceBlob, highlights);
-      if (blob.size === 0) throw new Error("Generated EPUB is empty.");
+      const blob = await reader.annotatedCopy(highlights, target.canOverwriteSource === true);
+      reader.signal.throwIfAborted();
       return target.save(blob);
     });
     renderDocumentTitle();
@@ -324,8 +321,8 @@ function clearSearchState() {
 }
 
 function saveCurrentReaderSettings() {
-  if (session.bookKey) {
-    void saveReaderSettings(session.bookKey, { ...readerSettings }).catch((error) => {
+  if (session.storage) {
+    void saveReaderSettings(session.storage, { ...readerSettings }).catch((error) => {
       console.warn("Failed to save reader settings.", error);
     });
   }
@@ -348,7 +345,7 @@ function toggleSearch() {
   openSearch();
 }
 
-async function resetBookState(source: Pick<BookSession, "bookKey" | "document">) {
+async function resetBookState(document: PlatformDocument) {
   await flushPositionSave();
   closeAnnotation();
   await annotationState.flushPendingWrites();
@@ -367,8 +364,8 @@ async function resetBookState(source: Pick<BookSession, "bookKey" | "document">)
   await closeContentOverlays();
   await reader?.dispose();
   await clearMathCache();
-  session.bookKey = source.bookKey;
-  session.document = source.document;
+  session.storage = null;
+  session.document = document;
   session.tocItem = null;
   session.tocIntent = null;
   session.progress = 0;
@@ -480,20 +477,14 @@ function openBook(platformDocument: PlatformDocument) {
 }
 
 async function replaceBook(platformDocument: PlatformDocument) {
-  if (runtime.disposed) {
-    platformDocument.release?.();
-    return;
-  }
+  if (runtime.disposed) return;
 
   let reader: Reader | null = null;
   let view: ReaderView | null = null;
   let render: ReturnType<typeof renderState.begin> | undefined;
   startupTrace.start("document-opening", { source: platformDocument.sourceLabel });
   try {
-    await resetBookState({
-      bookKey: platformDocument.key,
-      document: platformDocument,
-    });
+    await resetBookState(platformDocument);
     if (runtime.disposed) throw new DOMException("Viewer disposed", "AbortError");
 
     view = await mountView();
@@ -507,9 +498,10 @@ async function replaceBook(platformDocument: PlatformDocument) {
     reader.signal.throwIfAborted();
     const { navigation } = reader;
     updateUi({ welcome: false });
-    session.bookKey = await getBookKey(view.book, platformDocument.key);
+    const key = await getBookKey(reader.book);
     reader.signal.throwIfAborted();
-    const bookKey = session.bookKey;
+    const storage = { key, metadata: platformDocument.metadata };
+    session.storage = storage;
     runtime.search = createSearch({
       book: reader.book,
       getAnnotations: annotationState.getAll,
@@ -519,13 +511,16 @@ async function replaceBook(platformDocument: PlatformDocument) {
       view,
       onUpdate: (search) => updateUi({ search }),
     });
-    const savedPosition = await getSavedPosition(bookKey);
+    const savedPosition = await getSavedPosition(storage).catch((error) => {
+      console.warn("Failed to load the saved reading position.", error);
+      return undefined;
+    });
     reader.signal.throwIfAborted();
     await applyReaderSettings(savedPosition?.settings);
 
     updateBookInfo();
     updateToc();
-    await restoreAnnotations(reader, bookKey);
+    await restoreAnnotations(reader, storage);
     reader.signal.throwIfAborted();
     session.restoring = true;
     try {
@@ -563,7 +558,6 @@ async function replaceBook(platformDocument: PlatformDocument) {
         runtime.interactions?.unbindView(view);
         view.destroy();
       }
-      platformDocument.release?.();
     }
     if ((error as DOMException).name !== "AbortError") {
       console.error(`Failed to open ${platformDocument.sourceLabel}`, {
@@ -573,7 +567,7 @@ async function replaceBook(platformDocument: PlatformDocument) {
     } else startupTrace.cancel("document-opening");
     if (session.document === platformDocument) {
       session.document = null;
-      session.bookKey = "";
+      session.storage = null;
       renderDocumentTitle();
       updateDock();
       updateUi({ welcome: true });
@@ -611,6 +605,10 @@ function runReaderCommand(command: ReaderCommand) {
     "scroll-next": () => runtime.input?.scrollByKey(1),
     "open-search": openSearch,
     escape: () => {
+      if (document.body.classList.contains("reader-image-zoom-open")) {
+        void closeContentOverlays();
+        return;
+      }
       clearSearchState();
       updateUi({ tocOpen: false });
     },
@@ -716,7 +714,7 @@ async function handleDockAction(action: DockAction) {
   }
 }
 
-async function restoreAnnotations(reader: Reader, bookKey: string) {
+async function restoreAnnotations(reader: Reader, storage: BookStorage) {
   const { book, signal, view } = reader;
   if (signal.aborted) return;
 
@@ -725,13 +723,13 @@ async function restoreAnnotations(reader: Reader, bookKey: string) {
     if (signal.aborted) return;
     // An EPUB overlay is the committed state, including an explicitly empty
     // list. Platform metadata is only a recovery draft when no overlay exists.
-    if (highlights !== null) await annotationRepository.replace(bookKey, highlights);
+    if (highlights !== null) await annotationRepository.replace(storage, highlights);
   } catch (error) {
     console.warn("Failed to read embedded EPUB highlights.", error);
   }
   if (signal.aborted) return;
   try {
-    await annotationState.restore(view, bookKey);
+    await annotationState.restore(view, storage);
   } catch (error) {
     console.warn("Failed to restore saved highlights.", error);
   }
@@ -746,10 +744,7 @@ async function bootstrap() {
   try {
     if (!initialDocument) return;
     const document = await initialDocument;
-    if (runtime.disposed) {
-      document.release?.();
-      return;
-    }
+    if (runtime.disposed) return;
     void openBook(document);
   } catch (error) {
     console.error("[EPUB.ts] Failed to load the initial EPUB document.", {
@@ -937,9 +932,6 @@ function ReaderApplication() {
     state,
     settings: advancedSettings.value,
     settingsActions: advancedSettings,
-    requestAi: platform.requestAi,
-    getAiConfig: platform.getAiConfig,
-    setAiConfig: platform.setAiConfig,
   });
 }
 

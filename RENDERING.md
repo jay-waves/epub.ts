@@ -10,7 +10,8 @@ settings, persistence, input, and UI. Renderer owns mounting, layout, geometry,
 pagination, scrolling, and positioning. Typography owns publication styles, fonts,
 semantic enhancement, footnotes, code highlighting, and math. Dependencies point
 from Reader to the lower layers; Renderer and Typography do not import each other
-or Reader. Reader supplies the document preparation callback.
+or Reader. Reader supplies document preparation to the renderer and stylesheet
+normalization to the EPUB loader.
 
 ```mermaid
 flowchart TD
@@ -24,9 +25,9 @@ flowchart TD
   H --> I[Unload frame and release resources]
 ```
 
-`app/epub/book.ts` retains the ZIP source until book destruction. URL opening first
-fetches a Blob. ZIP readers disable zip.js workers per instance. The parser loads
-sections lazily and rewrites XHTML, CSS, and SVG dependencies into cached Blob URLs.
+`app/epub/book.ts` retains the current ZIP source until book destruction. URL
+opening fetches a Blob directly. ZIP readers disable zip.js workers per instance.
+The parser loads sections lazily and rewrites XHTML, CSS, and SVG dependencies into cached Blob URLs.
 Active sections pin their resource trees; unloading releases those pins.
 
 `SectionFrame` loads a hidden iframe with `sandbox="allow-same-origin"` (without
@@ -39,8 +40,10 @@ Typography sets language and preserves publisher fixed layout by skipping
 reflowable enhancement for fixed documents. Reflowable preparation starts font
 loading, conditionally loads MathJax and highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
-Math and code enhancement can proceed concurrently; cancellation is checked across
-async boundaries. Failed highlighting leaves original content intact. Fonts and
+Each frame runs the preparation pipeline once. Math and code enhancement can
+proceed concurrently; cancellation is checked across async boundaries. Failed
+highlighting leaves original content intact. The image preparation pass marks zoom
+targets before Reader binds a document-level click handler. Fonts and
 late resource expansion can trigger further layout; initial measurement does not
 prove all images have reached their final dimensions.
 
@@ -50,9 +53,9 @@ prove all images have reached their final dimensions.
 | --- | --- |
 | Paginated | Continuous column track across sections; `prev`/`next` move one column, `prevPage`/`nextPage` move the visible column count. |
 | Scrolled | Continuous section track; screen movement is a viewport-sized scroll, not a discrete page number. |
-| Fixed | Publication-defined page geometry, managed by the fixed renderer. |
+| Fixed | Publication-defined pages scale to fit. A replacement spread commits only after its frames load, so a failed load keeps the current spread visible. |
 
-`ReaderView` chooses the renderer. Paginated and scrolled modes share
+`ReaderView` loads the selected renderer on demand. Paginated and scrolled modes share
 `ReflowableSpine` for loading, styles, and virtual section windows. Each renderer
 owns its track, visible-position sampling, boundary decisions, and movement plans.
 An iframe is the indivisible section layout unit; windowing does not split a large
@@ -118,6 +121,8 @@ OverlayInput excludes reader gestures while an overlay owns input and consumes
 the dismissing gesture. Content ownership resolves controls, links, annotations,
 zoomable images, then ordinary content. Generic focusability is a fallback and
 must not hide link semantics. Retain the strongest claim through gesture end.
+Escape from the reader shell or a section closes the image zoom, including
+during its opening transition.
 
 Selection takes priority over page gestures. Secondary press with a selection
 opens its context menu without starting a drag; primary selection movement suppresses
@@ -155,19 +160,20 @@ cache. Rendered text is assumed stable after enhancement, not live editable text
 
 | Owner | Retention and limits |
 | --- | --- |
-| ZIP source | Original File/Blob remains for the open book; decompression creates additional data. |
+| ZIP source | The current archive remains available for the open book. Decompression creates additional data. |
 | ResourceCache | Default 64 MiB budget, trimming toward 48 MiB using Blob sizes and LRU. Only unpinned resources without parent references can be evicted; active dependency trees may exceed the budget. Eviction revokes URLs and releases child references. |
 | SpineBuffer | Preload two viewports in either direction, retain three; at most 16 loads per direction per reconciliation. These are window heuristics, not a hard iframe or memory cap. |
 | Mounted/staged frames | DOM, styles, fonts, layout, decoded images, decorations, and browser compositor allocations are outside the Blob budget. Large chapters remain large layout units. |
 | Search | Up to 200 cached rendered matches per document per query, plus source scanning and results. |
 | Math SVG cache | Book-scoped LRU, at most 1,500 entries or 12 MiB estimated UTF-16 key/markup storage; glyph DOM and browser allocations are additional. |
-| Saving | ZIP output and temporary buffers can coexist with reading resources. |
+| Saving | Browser saves copy compressed entries and write a fresh annotation entry. Before overwriting the source file, the reader switches to the generated Blob and drains reads of the original snapshot. ZIP output and temporary buffers can coexist with reading resources. |
 
-Frame removal emits unload, destroys its view, removes DOM, and releases section
-resources. Clearing the spine disposes staged and committed frames and invalidates
-pending loads. Reader disposal aborts navigation, destroys the view and book, and
-releases the platform source in cleanup. App teardown also removes interactions,
-listeners and decorations and clears the math cache around book changes.
+Frame removal emits `section-unload`, destroys its view, removes DOM, and releases
+section resources. ReaderView aborts the document lifetime on unload, releasing
+input and interaction listeners. Clearing the spine disposes staged and committed
+frames and invalidates pending loads. Reader disposal aborts navigation and
+destroys the view and book. App teardown also removes interactions, listeners, and
+decorations and clears the math cache around book changes.
 
 The pipeline uses browser DOM layout, not a PDF raster/WASM-to-canvas pipeline.
 Do not infer zero-copy behavior or total memory bounds from Blob accounting or

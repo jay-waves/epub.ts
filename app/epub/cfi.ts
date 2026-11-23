@@ -336,11 +336,47 @@ const nodeToParts = (node: Node, offset?: number, filter?: CFIFilter): CFIStep[]
   return parts.filter(part => part.index !== -1);
 };
 
+function rangeBoundary(node: Node, offset: number, filter: CFIFilter | undefined, end: boolean): CFIStep[] {
+  if (!isElementNode(node)) return nodeToParts(node, offset, filter);
+  const nearest = (child: Node, after: boolean): CFIStep[] | undefined => {
+    if (isTextNode(child)) return nodeToParts(child, after ? child.nodeValue?.length ?? 0 : 0, filter);
+    if (!isElementNode(child)) return;
+    const action = filter?.(child);
+    if (action === NodeFilter.FILTER_REJECT) return;
+    if (action === NodeFilter.FILTER_SKIP) {
+      const children = getChildNodes(child, filter);
+      if (after) children.reverse();
+      for (const nested of children) {
+        const parts = nearest(nested, after);
+        if (parts) return parts;
+      }
+      return;
+    }
+    const parts = nodeToParts(child, undefined, filter);
+    return [...parts, { index: after ? indexChildNodes(child, filter).length - 1 : 0 }];
+  };
+  // Element offsets count DOM children. EPUB CFIs encode character offsets on
+  // text nodes, or use virtual steps for positions before and after elements.
+  const children = [...node.childNodes];
+  const following = children.slice(offset);
+  const preceding = children.slice(0, offset).reverse();
+  for (const child of end ? preceding : following) {
+    const parts = nearest(child, end);
+    if (parts) return parts;
+  }
+  for (const child of end ? following : preceding) {
+    const parts = nearest(child, !end);
+    if (parts) return parts;
+  }
+  return nodeToParts(node, offset, filter);
+}
+
 export const fromRange = (range: Range, filter?: CFIFilter) => {
-  const start = nodeToParts(range.startContainer, range.startOffset, filter);
-  if (range.collapsed) return toString([start]);
-  const end = nodeToParts(range.endContainer, range.endOffset, filter);
-  return buildRange([start], [end]);
+  if (range.collapsed) return toString([nodeToParts(range.startContainer, range.startOffset, filter)]);
+  return buildRange(
+    [rangeBoundary(range.startContainer, range.startOffset, filter, false)],
+    [rangeBoundary(range.endContainer, range.endOffset, filter, true)],
+  );
 };
 
 export const toRange = (doc: Document, parsed: ParsedCFI, filter?: CFIFilter) => {
@@ -377,9 +413,4 @@ export const fromElements = (elements: Element[]) => {
 export const toElement = (doc: Document, parts: CFIStep[]) => {
   const node = partsToNode(doc.documentElement, parts)?.node;
   return node?.nodeType === Node.ELEMENT_NODE ? node as Element : null;
-};
-
-export const fake = {
-  fromIndex: (index: number) => wrap(`/6/${(index + 1) * 2}`),
-  toIndex: (parts: CFIStep[]) => (parts.at(-1)?.index ?? 0) / 2 - 1,
 };

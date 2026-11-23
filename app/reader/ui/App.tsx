@@ -1,4 +1,4 @@
-import type { ViewerPlatform } from "../../platform/types";
+import { platform } from "#platform";
 import { LlmPopover } from "./components/llm-popover";
 import { memo, useRef, useState } from "react";
 import type { Ref } from "react";
@@ -28,18 +28,12 @@ export function App({
   state,
   settings,
   settingsActions,
-  requestAi,
-  getAiConfig,
-  setAiConfig,
 }: {
   actions: ReaderUiActions;
   readerRootRef?: Ref<HTMLDivElement>;
   state: ReaderUiState;
   settings: AdvancedReaderSettings;
   settingsActions: SettingsActions;
-  requestAi?: ViewerPlatform["requestAi"];
-  getAiConfig?: ViewerPlatform["getAiConfig"];
-  setAiConfig?: ViewerPlatform["setAiConfig"];
   
 }) {
   return (
@@ -66,7 +60,7 @@ export function App({
         <StableBookInfoPage bookInfo={state.bookInfo} onClose={actions.closeBookInfo} open={state.bookInfoOpen} />
         <StableTocPage onClose={actions.closeToc} onNavigate={actions.navigateToc} open={state.tocOpen} state={state.toc} />
         <StableThemeDialog onClose={actions.closeTheme} onSelect={actions.selectTheme} selected={state.theme} />
-        <SettingsDialog open={state.settingsOpen} settings={settings} actions={settingsActions} requestAi={requestAi} getAiConfig={getAiConfig} setAiConfig={setAiConfig} onClose={actions.closeSettings} />
+        <SettingsDialog open={state.settingsOpen} settings={settings} actions={settingsActions} onClose={actions.closeSettings} />
         <StableContentContextMenu onClose={actions.closeContextMenu} state={state.contextMenu} />
         <StableAnnotationPopover
           detail={state.annotation}
@@ -74,7 +68,7 @@ export function App({
           onClose={actions.closeAnnotation}
           onDelete={actions.deleteAnnotation}
         />
-        {state.llm && requestAi ? <LlmPopover key={`${state.llm.x}:${state.llm.y}:${state.llm.text}`} detail={state.llm} requestAi={requestAi} onClose={actions.closeLlm} /> : null}
+        {state.llm ? <LlmPopover key={`${state.llm.x}:${state.llm.y}:${state.llm.text}`} detail={state.llm} onClose={actions.closeLlm} /> : null}
         <StableTranslationPopover
           detail={state.translation}
           onClose={actions.closeTranslation}
@@ -153,7 +147,7 @@ function Welcome({
         role="button"
         tabIndex={0}
       >
-        <img className="welcome-logo" src="./logo.png" alt="" />
+        <img className="welcome-logo" src={platform.logoUrl} alt="" />
         <h1>EPUB.ts</h1>
         <p className="welcome-prompt">Click to choose or drop an EPUB</p>
         {selectionError ? <p className="welcome-error" role="alert">{selectionError}</p> : null}

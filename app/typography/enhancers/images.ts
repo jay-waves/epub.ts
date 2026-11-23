@@ -1,11 +1,7 @@
-const preparedDocuments = new WeakSet<Document>();
 const MIN_ZOOMABLE_IMAGE_SIZE = 160;
 
 /** Applies image classes that can affect section layout before measurement. */
 export function prepareImages(doc: Document, signal: AbortSignal) {
-  if (preparedDocuments.has(doc)) return;
-  preparedDocuments.add(doc);
-
   for (const image of doc.querySelectorAll<HTMLImageElement>("img")) {
     if (isContentImage(image)) image.classList.add("reader-content-image");
     if (image.complete) prepareZoomableImageLayout(image);
@@ -16,7 +12,7 @@ export function prepareImages(doc: Document, signal: AbortSignal) {
   }
 }
 
-export function isZoomableImage(image: HTMLImageElement) {
+function isZoomableImage(image: HTMLImageElement) {
   if (image.closest("[data-reader-footnote-target='true']")) return false;
   if (image.closest("a[href]")) return false;
   if (image.closest("button, input, label, summary")) return false;
@@ -39,7 +35,7 @@ export function isZoomableImage(image: HTMLImageElement) {
 }
 
 function prepareZoomableImageLayout(image: HTMLImageElement) {
-  if (isZoomableImage(image)) image.classList.add("reader-content-image");
+  if (isZoomableImage(image)) image.classList.add("reader-content-image", "reader-zoomable-image");
 }
 
 function isContentImage(image: HTMLImageElement) {

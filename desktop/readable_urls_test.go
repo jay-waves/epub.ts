@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -22,11 +24,11 @@ func TestReadableDocumentAliases(t *testing.T) {
 	if got := r.availableAliasLocked(name); got != "中文 #100%~2.pdf" {
 		t.Fatalf("collision alias: %q", got)
 	}
-	for _, key := range []string{first.ID, first.Alias} {
-		got, ok := r.Document(key)
-		if !ok || got.ID != first.ID {
-			t.Fatalf("lookup %q: %+v", key, got)
-		}
+	if got, ok := r.DocumentByAlias(first.Alias); !ok || got.ID != first.ID {
+		t.Fatalf("lookup %q: %+v", first.Alias, got)
+	}
+	if _, ok := r.DocumentByAlias(first.ID); ok {
+		t.Fatal("internal ID resolved as an alias")
 	}
 	if err := r.writeLocked(); err != nil {
 		t.Fatal(err)
@@ -44,7 +46,7 @@ func TestReadableDocumentAliases(t *testing.T) {
 	}
 	first.ExpiresAt = time.Now().Add(-time.Hour)
 	r.state.Documents[first.ID] = first
-	if _, ok := r.Document(first.Alias); ok {
+	if _, ok := r.DocumentByAlias(first.Alias); ok {
 		t.Fatal("expired alias resolved")
 	}
 }
@@ -52,12 +54,20 @@ func TestReadableDocumentAliases(t *testing.T) {
 func TestReadableRouteLoadsViewer(t *testing.T) {
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
-	writer.Write([]byte(`<html><script src="./assets/app.js"></script><link href="./logo.png"></html>`))
+	writer.Write([]byte(`<html><script src="/assets/app.js"></script><link href="/logo.png"></html>`))
 	writer.Close()
 	handler := viewerAssetHandler{files: fstest.MapFS{"index.html.gz": &fstest.MapFile{Data: compressed.Bytes()}}}
-	for _, method := range []string{"GET", "HEAD"} {
+	for _, tc := range []struct {
+		method, acceptEncoding string
+		compressed             bool
+	}{
+		{http.MethodGet, "gzip", true},
+		{http.MethodGet, "*;q=1, gzip;q=0", false},
+		{http.MethodHead, "gzip", true},
+	} {
+		method := tc.method
 		request := httptest.NewRequest(method, "/read/"+url.PathEscape("中文 #100%.pdf"), nil)
-		request.Header.Set("Accept-Encoding", "gzip")
+		request.Header.Set("Accept-Encoding", tc.acceptEncoding)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != 200 {
@@ -66,10 +76,25 @@ func TestReadableRouteLoadsViewer(t *testing.T) {
 		if !strings.HasPrefix(response.Header().Get("Content-Type"), "text/html") {
 			t.Fatal("not HTML")
 		}
-		if method == "GET" && !strings.Contains(response.Body.String(), `src="/assets/app.js"`) {
-			t.Fatal("relative assets not rebased")
+		if got := response.Header().Get("Content-Encoding") == "gzip"; got != tc.compressed {
+			t.Fatalf("%q: response gzip=%v", tc.acceptEncoding, got)
 		}
-		if method == "HEAD" && response.Body.Len() != 0 {
+		if method == http.MethodGet {
+			var body io.Reader = response.Body
+			if tc.compressed {
+				reader, err := gzip.NewReader(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reader.Close()
+				body = reader
+			}
+			content, err := io.ReadAll(body)
+			if err != nil || !strings.Contains(string(content), `src="/assets/app.js"`) {
+				t.Fatal("embedded index missing root-relative assets", err)
+			}
+		}
+		if method == http.MethodHead && response.Body.Len() != 0 {
 			t.Fatal("HEAD returned body")
 		}
 	}

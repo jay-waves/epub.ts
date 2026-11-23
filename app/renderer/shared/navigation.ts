@@ -205,6 +205,7 @@ export function animateNumber(
       startTime ??= now;
       const fraction = Math.min(1, (now - startTime) / duration);
       render(lerp(startValue, endValue, ease(fraction)));
+      if (settled) return;
       if (fraction < 1) frame = requestAnimationFrame(step);
       else finish(true);
     };
@@ -226,7 +227,6 @@ export class NavigationTransaction {
   #active = false;
   #idle: Promise<void> | undefined;
   #pending = 0;
-  #resolveIdle: (() => void) | undefined;
   #queue = Promise.resolve();
   #reflowPending = false;
   #revision = 0;
@@ -259,14 +259,12 @@ export class NavigationTransaction {
     this.#active = true;
     const idle = Promise.withResolvers<void>();
     this.#idle = idle.promise;
-    this.#resolveIdle = idle.resolve;
     try {
       return await task();
     } finally {
       this.#active = false;
-      this.#resolveIdle?.();
+      idle.resolve();
       this.#idle = undefined;
-      this.#resolveIdle = undefined;
       if (this.#reflowPending) {
         this.#reflowPending = false;
         this.#reflow();

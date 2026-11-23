@@ -1,5 +1,7 @@
 import { del, get, set } from "idb-keyval";
-import type { EpubFileHandle, PlatformDocument } from "./types";
+import type { EpubFileHandle, PlatformDocument, ViewerMetadata } from "./types";
+
+export const browserMetadata: ViewerMetadata = { read: get, write: set };
 
 function getFileHandleKey(bookKey: string) {
   return `epub-file-handle:${bookKey}`;
@@ -26,10 +28,9 @@ async function verifyWritePermission(handle: FileSystemFileHandle) {
 async function writeBlobToFile(handle: FileSystemFileHandle, blob: Blob) {
   if (blob.size === 0) throw new Error("Refusing to write an empty file.");
 
-  const writable = await handle.createWritable({ keepExistingData: true });
+  const writable = await handle.createWritable();
   try {
-    await writable.write({ type: "write", position: 0, data: blob });
-    await writable.truncate(blob.size);
+    await writable.write(blob);
     await writable.close();
   } catch (error) {
     await writable.abort().catch(() => {});
@@ -47,7 +48,7 @@ export class BrowserEpubFileHandle implements EpubFileHandle {
 
   constructor(
     readonly name: string,
-    private readonly storageKey: string,
+    private readonly storageKey?: string,
     nativeHandle?: FileSystemFileHandle,
   ) {
     this.nativeHandle = nativeHandle;
@@ -58,8 +59,8 @@ export class BrowserEpubFileHandle implements EpubFileHandle {
       return this.nativeHandle;
     }
 
-    const storedHandle = await getStoredFileHandle(this.storageKey);
-    if (storedHandle && await verifyWritePermission(storedHandle)) {
+    const storedHandle = this.storageKey && await getStoredFileHandle(this.storageKey);
+    if (storedHandle && storedHandle !== this.nativeHandle && await verifyWritePermission(storedHandle)) {
       this.nativeHandle = storedHandle;
       return storedHandle;
     }
@@ -80,7 +81,7 @@ export class BrowserEpubFileHandle implements EpubFileHandle {
     if (!await verifyWritePermission(handle)) return null;
 
     this.nativeHandle = handle;
-    await saveFileHandle(this.storageKey, handle);
+    if (this.storageKey) await saveFileHandle(this.storageKey, handle);
     return handle;
   }
 
@@ -89,21 +90,20 @@ export class BrowserEpubFileHandle implements EpubFileHandle {
     if (!handle) return null;
 
     return {
+      canOverwriteSource: true,
       save: async (blob: Blob) => {
         try {
           await writeBlobToFile(handle, blob);
           return true;
         } catch (error) {
-          await clearFileHandle(this.storageKey);
           if (this.nativeHandle === handle) this.nativeHandle = undefined;
+          if (this.storageKey) await clearFileHandle(this.storageKey);
           throw error;
         }
       },
     };
   }
 }
-
-const RECENT_FILE_KEY = "browser:recent-epub";
 
 class DownloadEpubFileHandle implements EpubFileHandle {
   constructor(readonly name: string) {}
@@ -130,22 +130,15 @@ class DownloadEpubFileHandle implements EpubFileHandle {
   }
 }
 
-function createBrowserLocalDocument(
-  file: File,
-  storageKey = `local:${file.name}:${file.size}:${file.lastModified}`,
-  nativeHandle?: FileSystemFileHandle,
-): PlatformDocument {
-  const sourceUrl = URL.createObjectURL(file);
+function createBrowserLocalDocument(file: File, nativeHandle?: FileSystemFileHandle): PlatformDocument {
   return {
     input: file,
-    sourceUrl,
-    key: `local:${file.name}:${file.size}:${file.lastModified}`,
     name: file.name,
     sourceLabel: file.name,
     fileHandle: nativeHandle
-      ? new BrowserEpubFileHandle(file.name, storageKey, nativeHandle)
+      ? new BrowserEpubFileHandle(file.name, undefined, nativeHandle)
       : new DownloadEpubFileHandle(file.name),
-    release: () => URL.revokeObjectURL(sourceUrl),
+    metadata: browserMetadata,
   };
 }
 
@@ -160,8 +153,7 @@ async function pickBrowserLocalDocument() {
     excludeAcceptAllOption: true,
     multiple: false,
   });
-  await saveFileHandle(RECENT_FILE_KEY, handle);
-  return createBrowserLocalDocument(await handle.getFile(), RECENT_FILE_KEY, handle);
+  return createBrowserLocalDocument(await handle.getFile(), handle);
 }
 
 export const browserLocalDocumentCapabilities = {

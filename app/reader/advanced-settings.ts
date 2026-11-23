@@ -1,4 +1,3 @@
-import { migrateLegacyAiSettings } from "../platform/browser-ai";
 import { DEFAULT_TYPOGRAPHY_FONTS } from "../typography/model";
 import type { TypographyFonts, TypographyTextAlignment } from "../typography/model";
 
@@ -76,17 +75,9 @@ export function createAdvancedSettingsController(
     },
     logStatus() {
       const overrides = getSettingsOverrides(value);
-      if (!Object.keys(overrides).length) return false;
-      console.log("[epub.ts] Active advanced setting overrides.", overrides);
-      return true;
+      if (Object.keys(overrides).length) console.log("[epub.ts] Active advanced setting overrides.", overrides);
     },
-    setSerifFont: api.setSerifFont,
-    setSansFont: api.setSansFont,
-    setMonoFont: api.setMonoFont,
-    setTextAlignment: api.setTextAlignment,
-    setTranslationEnabled: api.setTranslationEnabled,
-    setLlmEnabled: api.setLlmEnabled,
-    reset: api.reset,
+    ...api,
   };
 }
 
@@ -123,30 +114,11 @@ function loadSettings(): AdvancedReaderSettings {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as {
       fonts?: Partial<TypographyFonts>;
       textAlignment?: unknown;
-      translationSourceLanguage?: unknown;
-      translationTargetLanguage?: unknown;
-      translator?: unknown;
       translationEnabled?: unknown;
       llmEnabled?: unknown;
-      llmApiKey?: unknown;
-      llmBaseUrl?: unknown;
-      llmModel?: unknown;
-      llmTranslationPrompt?: unknown;
     } | null;
     if (!saved) return defaults;
-    if (["llmApiKey", "llmLookupPrompt", "llmBaseUrl", "llmModel", "llmTranslationPrompt"].some((key) => key in saved)) {
-      migrateLegacyAiSettings(localStorage, saved);
-      for (const key of ["llmApiKey", "llmLookupPrompt", "llmBaseUrl", "llmModel", "llmTranslationPrompt"]) {
-        delete (saved as Record<string, unknown>)[key];
-      }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-    }
-    if ('translationSourceLanguage' in saved || 'translationTargetLanguage' in saved) {
-      delete saved.translationSourceLanguage;
-      delete saved.translationTargetLanguage;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-    }
-    return {
+    const settings = {
       fonts: {
         serif: normalizeFontFamily(saved.fonts?.serif, defaults.fonts.serif),
         sans: normalizeFontFamily(saved.fonts?.sans, defaults.fonts.sans),
@@ -154,8 +126,11 @@ function loadSettings(): AdvancedReaderSettings {
       },
       textAlignment: isTextAlignment(saved.textAlignment) ? saved.textAlignment : "auto",
       translationEnabled: saved.translationEnabled !== false,
-      llmEnabled: typeof saved.llmEnabled === "boolean" ? saved.llmEnabled : saved.translator === "llm",
+      llmEnabled: saved.llmEnabled === true,
     };
+    // Scrub plaintext keys left by previous versions.
+    if (Object.hasOwn(saved, "llmApiKey")) persistSettings(settings);
+    return settings;
   } catch (error) {
     console.warn("[epub.ts] Could not read advanced settings; defaults are active.", error);
     return defaults;
@@ -178,15 +153,5 @@ function normalizeFontFamily(value: unknown, fallback: string) {
   const font = typeof value === "string"
     ? value.trim().replaceAll(/[\u0000-\u001f\u007f]/gu, "").slice(0, 1000)
     : "";
-  const legacyNames: Record<string, string> = {
-    "eb-garamond": fallback,
-    "monaspace-argon": fallback,
-    "noto-sans": "Noto Sans",
-    "noto-serif": "Noto Serif",
-    "system-mono": "ui-monospace",
-    "system-sans": "system-ui",
-    "system-serif": "ui-serif",
-  };
-  if (font && legacyNames[font]) return legacyNames[font];
   return font || fallback;
 }

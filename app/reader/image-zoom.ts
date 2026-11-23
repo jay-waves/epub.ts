@@ -1,11 +1,11 @@
-import { consumeReaderEvent, resolveReaderPointerIntent } from "./interaction-arbiter";
-import { isZoomableImage } from "../typography/enhancers/images";
+import { consumeReaderEvent, eventTargetElement, resolveReaderPointerIntent } from "./interaction-arbiter";
 
 type MediumZoomFactory = typeof import("medium-zoom").default;
 type MediumZoomInstance = ReturnType<MediumZoomFactory>;
 
 let mediumZoomReady: Promise<MediumZoomFactory> | null = null;
 let readerImageZoom: MediumZoomInstance | null = null;
+let zoomOpening: ReturnType<MediumZoomInstance["open"]> | undefined;
 let activeZoomProxy: HTMLImageElement | null = null;
 let imageZoomRunId = 0;
 let disposed = false;
@@ -14,19 +14,7 @@ const MIN_ZOOMED_IMAGE_LONG_EDGE = 320;
 
 /** Binds zoom behavior after the renderer has laid out and published a section. */
 export function bindImageInteractions(doc: Document, signal: AbortSignal) {
-  for (const image of doc.querySelectorAll<HTMLImageElement>("img")) {
-    if (image.complete) markZoomableImage(image, signal);
-    else image.addEventListener("load", () => markZoomableImage(image, signal), {
-      once: true,
-      signal,
-    });
-  }
-}
-
-function markZoomableImage(image: HTMLImageElement, signal: AbortSignal) {
-  if (!isZoomableImage(image)) return;
-  image.classList.add("reader-zoomable-image");
-  image.addEventListener("click", handleReaderImageClick, { passive: false, signal });
+  doc.addEventListener("click", handleReaderImageClick, { signal });
 }
 
 function ensureMediumZoom() {
@@ -73,6 +61,7 @@ export async function closeContentOverlays() {
   if (!zoom || !proxy) return;
 
   try {
+    await zoomOpening;
     await zoom.close();
   } catch {
     // The proxy may already be detached while its document is closing.
@@ -92,9 +81,9 @@ export async function disposeContent() {
 }
 
 function handleReaderImageClick(event: MouseEvent) {
-  if (resolveReaderPointerIntent(event.target) !== "image") return;
+  const image = eventTargetElement(event.target)?.closest<HTMLImageElement>("img.reader-zoomable-image");
+  if (!image || resolveReaderPointerIntent(image) !== "image") return;
   consumeReaderEvent(event, "immediate");
-  const image = event.currentTarget as HTMLImageElement;
   image.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
   void openReaderImageZoom(image).catch((error) => {
     console.warn("Failed to open reader image zoom.", error);
@@ -119,7 +108,13 @@ async function openReaderImageZoom(image: HTMLImageElement) {
       removeZoomProxy(zoom, proxy);
       return;
     }
-    await zoom.open({ target: proxy });
+    const opening = zoom.open({ target: proxy });
+    zoomOpening = opening;
+    try {
+      await opening;
+    } finally {
+      if (zoomOpening === opening) zoomOpening = undefined;
+    }
     if (runId !== imageZoomRunId || activeZoomProxy !== proxy) return;
     enlargeSmallZoomedImage(zoom.getZoomedImage());
   } catch (error) {

@@ -1,8 +1,8 @@
 import type { Book, ReaderView } from "../renderer";
-import { createBook } from "../epub/book";
+import { openEpub } from "../epub/book";
 import type { PlatformDocument } from "../platform/types";
 import { Navigation } from "./navigation";
-import { installTypographyNormalization } from "../typography";
+import { normalizePublicationCss } from "../typography";
 
 /** All resources that belong to one document, in their ownership order. */
 export class Reader {
@@ -10,6 +10,7 @@ export class Reader {
   readonly view: ReaderView;
   readonly source: PlatformDocument;
   book!: Book;
+  annotatedCopy!: Awaited<ReturnType<typeof openEpub>>["annotatedCopy"];
   navigation!: Navigation;
 
   readonly #abort = new AbortController();
@@ -27,14 +28,14 @@ export class Reader {
     if (this.#opened) throw new Error("Reader already opened");
     this.#opened = true;
     try {
-      const book = await createBook(this.source.input);
+      const { book, annotatedCopy } = await openEpub(this.source.input, normalizePublicationCss);
       if (this.#disposed) {
         await book.destroy();
         throw new DOMException("Reader disposed", "AbortError");
       }
       this.book = book;
-      installTypographyNormalization(book);
-      this.navigation = await Navigation.create(book);
+      this.annotatedCopy = annotatedCopy;
+      this.navigation = new Navigation(book);
       this.#throwIfDisposed();
       await fontsReady;
       this.#throwIfDisposed();
@@ -55,11 +56,7 @@ export class Reader {
     try {
       this.view.destroy();
     } finally {
-      try {
-        await this.book?.destroy();
-      } finally {
-        this.source.release?.();
-      }
+      await this.book?.destroy();
     }
   }
 

@@ -53,7 +53,7 @@ function fixture(t) {
   view.ownerDocument = shell;
   view.style = { touchAction: '', removeProperty() {} };
   view.book = { dir: 'ltr' };
-  view.renderer = { getContents: () => [{ doc: chapter, index: 0 }] };
+  view.observeContent = (bind, signal) => bind({ doc: chapter, index: 0 }, signal);
   view.contains = (target) => target === view;
   let flow = 'paginated';
   const input = createViewerInput({

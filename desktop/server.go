@@ -300,7 +300,7 @@ func (app *App) handleDocument(response http.ResponseWriter, request *http.Reque
 		http.NotFound(response, request)
 		return
 	}
-	document, found := app.registry.Document(parts[0])
+	document, found := app.registry.DocumentByAlias(parts[0])
 	if !found {
 		writeJSONError(response, http.StatusNotFound, "unknown_document", "This document is not registered with epub.ts.")
 		return

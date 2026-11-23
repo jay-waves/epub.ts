@@ -1,16 +1,15 @@
 import type { ReaderAnnotation } from "../../epub/annotation";
 import { normalizeAnnotation } from "../../epub/annotation";
-import { platform } from "#platform";
+import type { BookStorage } from "../storage";
 
 const storageKey = (bookKey: string) => `reading-annotations:${bookKey}`;
-const legacyStorageKey = (bookKey: string) => `reading-highlights:${bookKey}`;
 
 /** Current book annotations, indexed by identity and text location. */
 class AnnotationRepository {
   #pendingWrite = Promise.resolve();
   readonly #byCfi = new Map<string, ReaderAnnotation>();
   readonly #byId = new Map<string, ReaderAnnotation>();
-  #bookKey = "";
+  #storage?: BookStorage;
 
   all() {
     return [...this.#byId.values()].sort((a, b) =>
@@ -21,46 +20,41 @@ class AnnotationRepository {
 
   getByCfi(cfi: string) { return this.#byCfi.get(cfi); }
 
-  async load(bookKey: string) {
-    if (this.#bookKey === bookKey) return this.all();
-    const current = await platform.readViewerMetadata<unknown[]>(storageKey(bookKey));
-    const legacy = current === undefined
-      ? await platform.readViewerMetadata<unknown[]>(legacyStorageKey(bookKey))
-      : undefined;
-    const stored = current ?? legacy ?? [];
-    this.#set(bookKey, stored);
-    if (current === undefined) await this.#persist(bookKey);
+  async load(storage: BookStorage) {
+    if (this.#storage === storage) return this.all();
+    const stored = await storage.metadata.read<unknown[]>(storageKey(storage.key)) ?? [];
+    this.#set(storage, stored);
     return this.all();
   }
 
-  async replace(bookKey: string, annotations: readonly unknown[]) {
-    this.#set(bookKey, annotations);
-    await this.#persist(bookKey);
+  async replace(storage: BookStorage, annotations: readonly unknown[]) {
+    this.#set(storage, annotations);
+    await this.#persist(storage);
   }
 
-  async put(bookKey: string, annotation: ReaderAnnotation) {
-    if (this.#bookKey !== bookKey) await this.load(bookKey);
+  async put(storage: BookStorage, annotation: ReaderAnnotation) {
+    if (this.#storage !== storage) await this.load(storage);
     this.#add(annotation);
-    await this.#persist(bookKey);
+    await this.#persist(storage);
   }
 
-  async remove(bookKey: string, id: string) {
-    if (this.#bookKey !== bookKey) await this.load(bookKey);
+  async remove(storage: BookStorage, id: string) {
+    if (this.#storage !== storage) await this.load(storage);
     const annotation = this.#byId.get(id);
     if (!annotation) return;
     this.#delete(annotation);
-    await this.#persist(bookKey);
+    await this.#persist(storage);
   }
 
   clearMemory() {
-    this.#bookKey = "";
+    this.#storage = undefined;
     this.#byCfi.clear();
     this.#byId.clear();
   }
 
-  #set(bookKey: string, values: readonly unknown[]) {
+  #set(storage: BookStorage, values: readonly unknown[]) {
     this.clearMemory();
-    this.#bookKey = bookKey;
+    this.#storage = storage;
     for (const value of values) {
       const annotation = normalizeAnnotation(value);
       if (annotation) this.#add(annotation);
@@ -82,11 +76,11 @@ class AnnotationRepository {
     this.#byCfi.delete(annotation.value);
   }
 
-  #persist(bookKey: string) {
+  #persist({ key, metadata }: BookStorage) {
     // Storage has no display order; sort only when a consumer requests all().
     const snapshot = [...this.#byId.values()];
     const result = this.#pendingWrite.then(
-      () => platform.writeViewerMetadata(storageKey(bookKey), snapshot),
+      () => metadata.write(storageKey(key), snapshot),
     );
     this.#pendingWrite = result.then(() => undefined, () => undefined);
     return result;

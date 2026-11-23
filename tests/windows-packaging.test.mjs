@@ -13,16 +13,19 @@ test('launcher passes the shared web timestamp to Go and cleans embedded files',
   for (const dir of ['scripts', 'release/web', 'desktop/viewer']) mkdirSync(join(root, dir), { recursive: true });
   copyFileSync(resolve('scripts/package-launcher.mjs'), join(root, 'scripts/package-launcher.mjs'));
   writeFileSync(join(root, 'desktop/viewer/placeholder.txt'), '');
-  writeFileSync(join(root, 'release/web/index.html'), '<html>reader</html>');
+  writeFileSync(join(root, 'release/web/index.html'), '<script src="./assets/app.js"></script><link href="./logo.png">');
   const builtAt = '2026-10-07T00:00:00.000Z';
   writeFileSync(join(root, 'release/web/build-metadata.json'), JSON.stringify({ builtAt }));
   const compiler = join(root, 'mock go');
   const log = join(root, 'arguments.json');
   writeFileSync(compiler, `#!/usr/bin/env node
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const args = process.argv.slice(2);
 fs.writeFileSync(process.env.ARGUMENT_LOG, JSON.stringify({ workspace: process.cwd(), args, goos: process.env.GOOS, goarch: process.env.GOARCH }));
 if (!fs.existsSync('desktop/viewer/build-metadata.json.gz')) process.exit(1);
+const html = zlib.gunzipSync(fs.readFileSync('desktop/viewer/index.html.gz')).toString();
+if (html !== '<script src="/assets/app.js"></script><link href="/logo.png">') process.exit(1);
 fs.writeFileSync(args[args.indexOf('-o') + 1], 'launcher');
 `, { mode: 0o755 });
   const result = spawnSync(process.execPath, [join(root, 'scripts/package-launcher.mjs'), 'linux-amd64'], {

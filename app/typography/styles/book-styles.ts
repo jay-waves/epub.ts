@@ -183,7 +183,6 @@ export function createBookStyles(options: ReaderBookStyleOptions): readonly [str
       --reader-config-font-serif: ${serializeFontFamily(fonts.serif, READER_LATIN_FONT_FAMILY)};
       --reader-config-font-sans: ${serializeFontFamily(fonts.sans, "system-ui")};
       --reader-config-font-mono: ${serializeFontFamily(fonts.mono, READER_MONO_FONT_FAMILY)};
-      --reader-font-size-adjust: ${readerProfile.fontSizeAdjust};
       ${textAlignment === "auto" ? "" : `--reader-text-align-override: ${textAlignment};`}
       color-scheme: ${theme.mode};
     }

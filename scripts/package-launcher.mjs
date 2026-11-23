@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 
 const root = resolve(import.meta.dirname, '..');
 const source = resolve(root, 'release/web');
+const index = resolve(source, 'index.html');
 
 const target = process.argv[2];
 const targets = new Set(['linux-amd64', 'windows-amd64', 'darwin-arm64']);
@@ -25,8 +26,13 @@ function copy(sourceDir, targetDir) {
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const from = resolve(sourceDir, entry.name);
     const to = resolve(targetDir, entry.name);
-    if (entry.isDirectory()) copy(from, to);
-    else writeFileSync(`${to}.gz`, gzipSync(readFileSync(from), { level: 9 }));
+    if (entry.isDirectory()) {
+      copy(from, to);
+      continue;
+    }
+    // Native reader routes are nested under /read/; the shared web build uses relative URLs.
+    const content = from === index ? readFileSync(from, 'utf8').replace(/\b(src|href)="\.\//g, '$1="/') : readFileSync(from);
+    writeFileSync(`${to}.gz`, gzipSync(content, { level: 9 }));
   }
 }
 
@@ -45,13 +51,12 @@ const outputName = windows
 const output = resolve(root, 'release', outputName);
 mkdirSync(resolve(root, 'release'), { recursive: true });
 const linkerFlags = windows ? '-s -w -H=windowsgui' : '-s -w';
-const workspace = mkdtempSync(resolve(tmpdir(), 'pdf-ts-build-'));
+const workspace = mkdtempSync(resolve(tmpdir(), 'epub-ts-build-'));
 const embedded = resolve(workspace, 'desktop/viewer');
-let windowsResource = null;
 // A failed build must never leave an older executable available for packaging.
 try {
   rmSync(output, { force: true });
-  if (!existsSync(resolve(source, 'index.html'))) throw new Error('Run pnpm compile first.');
+  if (!existsSync(index)) throw new Error('Run pnpm compile first.');
   const buildMetadata = JSON.parse(readFileSync(resolve(source, 'build-metadata.json'), 'utf8'));
   if (!buildMetadata.builtAt) throw new Error('The web build is missing its build timestamp.');
   for (const name of ['go.mod', 'go.sum']) {
@@ -63,7 +68,7 @@ try {
   });
   copy(source, embedded);
   if (windows) {
-    windowsResource = resolve(workspace, 'desktop', 'icon_windows_amd64.syso');
+    const windowsResource = resolve(workspace, 'desktop', 'icon_windows_amd64.syso');
     const rsrc = process.env.EPUB_TS_RSRC ?? 'rsrc';
     requireSuccess(spawnSync(rsrc, [
       '-arch', goarch, '-ico', resolve(root, 'assets', 'icon.ico'), '-o', windowsResource,

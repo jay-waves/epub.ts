@@ -2,12 +2,10 @@ import {
   BlobReader,
   BlobWriter,
   TextReader,
-  TextWriter,
-  ZipReader,
   ZipWriter,
 } from "@zip.js/zip.js";
 import type { Book } from "../renderer";
-import type { Entry, FileEntry } from "@zip.js/zip.js";
+import type { Entry } from "@zip.js/zip.js";
 
 export type ReaderAnnotation = {
   id: string;
@@ -79,53 +77,34 @@ export function normalizeAnnotation(value: unknown): ReaderAnnotation | null {
   };
 }
 
-function isFileEntry(entry: Entry): entry is FileEntry {
-  return !entry.directory;
-}
-
-export async function getEpubBlob(sourceUrl: string) {
-  const response = await fetch(sourceUrl);
-  if (!response.ok) throw new Error(`Failed to read EPUB: ${response.status} ${response.statusText}`);
-  return response.blob();
-}
-
 export async function readEmbeddedAnnotations(book: Book) {
   const text = await book.loadText(OVERLAY_ENTRY);
   return text == null ? null : parseOverlayFile(text);
 }
 
-export async function createAnnotatedEpub(sourceBlob: Blob, highlights: ReaderAnnotation[]) {
-  const reader = new ZipReader(new BlobReader(sourceBlob), { useWebWorkers: false });
+export async function createAnnotatedEpub(entries: readonly Entry[], highlights: ReaderAnnotation[]) {
   const writer = new ZipWriter(new BlobWriter(EPUB_MIME_TYPE), { useWebWorkers: false });
+  await writer.add(EPUB_MIMETYPE_ENTRY, new TextReader(EPUB_MIME_TYPE), {
+    level: 0, dataDescriptor: false, extendedTimestamp: false,
+  });
 
-  try {
-    const entries = await reader.getEntries();
-    const mimetypeEntry = entries.find((entry) => entry.filename === EPUB_MIMETYPE_ENTRY);
-    const mimetype = mimetypeEntry && isFileEntry(mimetypeEntry)
-      ? await mimetypeEntry.getData?.(new TextWriter())
-      : EPUB_MIME_TYPE;
-
-    await writer.add(EPUB_MIMETYPE_ENTRY, new TextReader(mimetype || EPUB_MIME_TYPE), { level: 0 });
-
-    for (const entry of entries) {
-      if (entry.filename === EPUB_MIMETYPE_ENTRY || entry.filename === OVERLAY_ENTRY) continue;
-      if (!isFileEntry(entry)) {
-        await writer.add(entry.filename, undefined, { directory: true });
-        continue;
-      }
-
-      const blob = await entry.getData?.(new BlobWriter());
-      if (blob) await writer.add(entry.filename, new BlobReader(blob), { lastModDate: entry.lastModDate });
+  for (const entry of entries) {
+    if (entry.filename === EPUB_MIMETYPE_ENTRY || entry.filename === OVERLAY_ENTRY) continue;
+    if (entry.directory) {
+      await writer.add(entry.filename, undefined, { directory: true });
+      continue;
     }
-
-    await writer.add(
-      OVERLAY_ENTRY,
-      new TextReader(`${JSON.stringify(createOverlayFile(highlights), null, 2)}\n`),
-      { lastModDate: new Date() },
-    );
-
-    return await writer.close();
-  } finally {
-    await reader.close();
+    if (entry.encrypted) throw new Error("Cannot save an EPUB with ZIP-encrypted entries.");
+    const blob = await entry.getData(new BlobWriter(), { passThrough: true });
+    await writer.add(entry.filename, new BlobReader(blob), {
+      passThrough: true,
+      compressionMethod: entry.compressionMethod,
+      uncompressedSize: entry.uncompressedSize,
+      crc32: entry.crc32,
+      lastModDate: entry.lastModDate,
+    });
   }
+
+  await writer.add(OVERLAY_ENTRY, new TextReader(`${JSON.stringify(createOverlayFile(highlights), null, 2)}\n`));
+  return writer.close();
 }

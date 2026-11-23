@@ -13,12 +13,10 @@ import type {
 
 type LoadText = (path: string) => Promise<string | null> | string | null
 type LoadBlob = (path: string) => Promise<Blob | null> | Blob | null
-type Sha1 = (value: string) => Promise<Uint8Array>
 type EPUBSource = {
     loadText: LoadText
     loadBlob: LoadBlob
     getSize: (path: string) => number
-    sha1?: Sha1
     destroy?: () => void | Promise<void>
 }
 type ManifestItem = {
@@ -26,15 +24,15 @@ type ManifestItem = {
     id: string
     mediaType: string
     properties?: string[]
-    mediaOverlay?: string | null
 }
 type SpineItem = {
-    idref: string
-    id?: string | null
-    linear?: string | null
-    properties?: string[]
+    item: ManifestItem
+    element: Element
+    cfi: string
+    linear?: string
+    properties: string[]
 }
-type GuideItem = { label: string | null; type: string[]; href: string }
+type GuideItem = { type: string[]; href: string }
 type NavItem = TocItem & { type?: string[]; subitems?: NavItem[] | null }
 type ReplaceCallback = (match: string, ...captures: string[]) => string | Promise<string | null>
 type MutableRecord = Record<string, unknown>
@@ -113,9 +111,6 @@ const normalizeWhitespace = (value?: string | null) => value ? value
     .replace(/^[\t\n\f\r ]+/, '')
     .replace(/[\t\n\f\r ]+$/, '') : ''
 
-const hasAttributeValue = (name: string, value: string) => (element: Element) =>
-    element.getAttribute(name) === value
-
 const getElementText = (element?: Node | null) => normalizeWhitespace(element?.textContent)
 
 const childGetter = (doc: Document, namespace: string) => {
@@ -150,17 +145,6 @@ const resolveURL = (url: string, relativeTo: string) => {
 }
 
 const isExternal = (uri: string) => /^(?!blob)\w+:/i.test(uri)
-
-// like `path.relative()` in Node.js
-const pathRelative = (from: string, to: string) => {
-    if (!from) return to
-    const as = from.replace(/\/$/, '').split('/')
-    const bs = to.replace(/\/$/, '').split('/')
-    const i = (as.length > bs.length ? as : bs).findIndex((_, i) => as[i] !== bs[i])
-    return i < 0 ? '' : Array(as.length - i).fill('..').concat(bs.slice(i)).join('/')
-}
-
-const pathDirname = (value: string) => value.slice(0, value.lastIndexOf('/') + 1)
 
 const replaceAsync = async (value: string, regex: RegExp, replace: ReplaceCallback) => {
     const matcher = new RegExp(regex.source, regex.flags)
@@ -406,18 +390,13 @@ const parseNav = (doc: Document, resolve: (href: string) => string = href => hre
     let toc: NavItem[] | undefined
     let pageList: NavItem[] | undefined
     let landmarks: NavItem[] | undefined
-    const others: Array<{ label: string; type: string[]; list?: NavItem[] }> = []
     for (const $nav of $$nav) {
         const type = $nav.getAttributeNS(NS.EPUB, 'type')?.split(/\s/) ?? []
         if (type.includes('toc')) toc ??= parseNavElement($nav)
         else if (type.includes('page-list')) pageList ??= parseNavElement($nav)
         else if (type.includes('landmarks')) landmarks ??= parseNavElement($nav, true)
-        else others.push({
-            label: getElementText($nav.firstElementChild), type,
-            list: parseNavElement($nav),
-        })
     }
-    return { toc, pageList, landmarks, others }
+    return { toc, pageList, landmarks }
 }
 
 const parseNCX = (doc: Document, resolve: (href: string) => string = href => href) => {
@@ -443,10 +422,6 @@ const parseNCX = (doc: Document, resolve: (href: string) => string = href => hre
     return {
         toc: getSingle('navMap', 'navPoint'),
         pageList: getSingle('pageList', 'pageTarget'),
-        others: $$(doc.documentElement, 'navList').map(el => ({
-            label: getElementText($(el, 'navLabel')),
-            list: parseList(el, 'navTarget'),
-        })),
     }
 }
 
@@ -472,7 +447,7 @@ const deobfuscate = async (key: Uint8Array, length: number, blob: Blob) => {
     return new Blob([array, blob.slice(length)], { type: blob.type })
 }
 
-const WebCryptoSHA1: Sha1 = async value => {
+const sha1 = async (value: string) => {
     const data = new TextEncoder().encode(value)
     const buffer = await globalThis.crypto.subtle.digest('SHA-1', data)
     return new Uint8Array(buffer)
@@ -483,7 +458,7 @@ type EncryptionAlgorithm = {
     decode: (key: Uint8Array, blob: Blob) => Promise<Blob>
 }
 
-const deobfuscators = (sha1: Sha1 = WebCryptoSHA1): Record<string, EncryptionAlgorithm> => ({
+const deobfuscators: Record<string, EncryptionAlgorithm> = {
     'http://www.idpf.org/2008/embedding': {
         key: opf => sha1(getIdentifier(opf)
             // eslint-disable-next-line no-control-regex
@@ -498,7 +473,7 @@ const deobfuscators = (sha1: Sha1 = WebCryptoSHA1): Record<string, EncryptionAlg
         },
         decode: (key, blob) => deobfuscate(key, 1024, blob),
     },
-})
+}
 
 class Encryption {
     #uris = new Map<string, string>()
@@ -544,14 +519,12 @@ class Resources {
     readonly navPath?: string
     readonly ncxPath?: string
     readonly guide?: GuideItem[]
-    readonly cover?: ManifestItem
-    readonly cfis: string[]
 
     constructor(
         readonly opf: Document,
         resolveHref: (href: string) => string,
     ) {
-        const { $, $$, $$$ } = childGetter(opf, NS.OPF)
+        const { $, $$ } = childGetter(opf, NS.OPF)
 
         const $manifest = $(opf.documentElement, 'manifest')
         const $spine = $(opf.documentElement, 'spine')
@@ -566,19 +539,22 @@ class Resources {
             return [{
                 href: resolveHref(href), id, mediaType,
                 properties: element.getAttribute('properties')?.split(/\s/),
-                mediaOverlay: element.getAttribute('media-overlay'),
             }]
         })
         this.manifestById = new Map(this.manifest.map(item => [item.id, item]))
         this.manifestByHref = new Map(this.manifest.map(item => [item.href, item]))
-        this.spine = $$itemref.flatMap(element => {
+        const cfis = CFI.fromElements($$itemref)
+        this.spine = $$itemref.flatMap((element, index) => {
             const idref = element.getAttribute('idref')
-            if (!idref) return []
+            const item = this.getItemByID(idref)
+            if (!item) {
+                console.warn(`Could not find item with ID "${idref}" in manifest`)
+                return []
+            }
             return [{
-                idref,
-                id: element.getAttribute('id'),
-                linear: element.getAttribute('linear'),
-                properties: element.getAttribute('properties')?.split(/\s/),
+                item, element, cfi: cfis[index],
+                linear: element.getAttribute('linear') ?? undefined,
+                properties: element.getAttribute('properties')?.split(/\s/) ?? [],
             }]
         })
         this.pageProgressionDirection = $spine
@@ -594,21 +570,10 @@ class Resources {
                 const type = element.getAttribute('type')
                 const href = element.getAttribute('href')
                 return type && href ? [{
-                    label: element.getAttribute('title'),
                     type: type.split(/\s/),
                     href: resolveHref(href),
                 }] : []
             })
-
-        this.cover = this.getItemByProperty('cover-image')
-            // EPUB 2 compat
-            ?? this.getItemByID($$$(opf, 'meta')
-                .find(hasAttributeValue('name', 'cover'))
-                ?.getAttribute('content'))
-            ?? this.getItemByHref(this.guide
-                ?.find(ref => ref.type.includes('cover'))?.href)
-
-        this.cfis = CFI.fromElements($$itemref)
     }
     getItemByID(id?: string | null) {
         return id ? this.manifestById.get(id) : undefined
@@ -624,225 +589,173 @@ class Resources {
         const path = Array.isArray(parts) ? parts : parts.parent
         const top = path[0]
         if (!top) return { index: -1 }
-        let $itemref = CFI.toElement(this.opf, top)
-        // make sure it's an idref; if not, try again without the ID assertion
-        // mainly because Epub.js used to generate wrong ID assertions
-        // https://github.com/futurepress/epub.js/issues/1236
-        if ($itemref && $itemref.nodeName !== 'idref') {
-            const last = top.at(-1)
-            if (last) last.id = undefined
-            $itemref = CFI.toElement(this.opf, top)
-        }
-        const idref = $itemref?.getAttribute('idref')
-        const index = this.spine.findIndex(item => item.idref === idref)
+        const itemref = CFI.toElement(this.opf, top)
+        const index = this.spine.findIndex(item => item.element === itemref)
+        if (index < 0 || (Array.isArray(parts) && path.length === 1)) return { index }
         const anchor = (doc: Document) => CFI.toRange(doc, parts, filter)
         return { index, anchor }
     }
 }
 
+type PendingResource = {
+    dependencies: Set<string>
+    result: Promise<string | null>
+}
+
 class Loader {
     #cache = new ResourceCache()
-    #pending = new Map<string, Promise<string | null>>()
+    #pending = new Map<string, PendingResource>()
     #destroyed = false
-    readonly eventTarget = new EventTarget()
-    readonly manifestByHref: Map<string, ManifestItem>
-    readonly assets: ManifestItem[]
     constructor(
         private readonly loadText: LoadText,
         private readonly loadBlob: LoadBlob,
-        resources: Resources,
-    ) {
-        this.manifestByHref = resources.manifestByHref
-        this.assets = resources.manifest
-        // needed only when replacing in (X)HTML w/o parsing (see below)
-        //.filter(({ mediaType }) => ![MIME.XHTML, MIME.HTML].includes(mediaType))
+        private readonly manifestByHref: Map<string, ManifestItem>,
+        private readonly normalizeCss: (css: string) => string,
+    ) {}
+
+    #store(href: string, blob: Blob, parent?: string) {
+        return this.#destroyed ? null : this.#cache.add(href, blob, parent)
     }
-    async createURL(
-        href: string,
-        data: BlobPart | Promise<BlobPart>,
-        type: string,
-        parent?: string,
-    ): Promise<string | null> {
-        if (!data) return ''
-        const detail: { data: BlobPart | Promise<BlobPart>; type: string } = { data, type }
-        Object.defineProperty(detail, 'name', { value: href }) // readonly
-        const event = new CustomEvent('data', { detail })
-        this.eventTarget.dispatchEvent(event)
-        const newData = await event.detail.data
-        const newType = await event.detail.type
-        if (this.#destroyed) return null
-        return this.#cache.add(href, new Blob([newData], { type: newType }), parent)
-    }
-    // load manifest item, recursively loading all resources as needed
-    async loadItem(item?: ManifestItem, parents: string[] = []): Promise<string | null> {
-        if (!item) return null
+
+    async loadItem(item: ManifestItem, parent?: string): Promise<string | null> {
         const { href, mediaType } = item
+        if (this.#destroyed || MIME.JS.test(mediaType)) return null
 
-        const isScript = MIME.JS.test(item.mediaType)
-        const detail = { type: mediaType, isScript, allow: true}
-        const event = new CustomEvent('load', { detail })
-        this.eventTarget.dispatchEvent(event)
-        const allow = await event.detail.allow
-        if (!allow) return null
-
-        const parent = parents.at(-1)
         const cached = this.#cache.get(href, parent)
         if (cached) return cached
 
-        const shouldReplace =
-            (isScript || [MIME.XHTML, MIME.HTML, MIME.CSS, MIME.SVG].includes(mediaType))
-            // prevent circular references
-            && parents.every(p => p !== href)
         let pending = this.#pending.get(href)
         if (!pending) {
-            pending = shouldReplace
-                ? this.loadReplaced(item, parents)
-                : Promise.resolve().then(() => this.loadBlob(href))
-                    .then(blob => blob ? this.createURL(href, blob, mediaType) : null)
+            pending = { dependencies: new Set(), result: this.#loadResource(item, parent) }
             this.#pending.set(href, pending)
         }
+        const url = await pending.result
+        if (url && parent) this.#cache.link(parent, href)
+        return url
+    }
 
+    async #loadResource(item: ManifestItem, parent?: string) {
+        const { href, mediaType } = item
         try {
-            const url = await pending
-            if (url && parent) this.#cache.link(parent, href)
-            return url
+            if ([MIME.XHTML, MIME.HTML, MIME.CSS, MIME.SVG].includes(mediaType))
+                return await this.loadReplaced(item, parent)
+            const blob = await this.loadBlob(href)
+            return blob ? this.#store(href, blob.slice(0, blob.size, mediaType), parent) : null
         } catch (error) {
             this.#cache.discardParent(href)
             throw error
         } finally {
-            if (this.#pending.get(href) === pending) this.#pending.delete(href)
+            this.#pending.delete(href)
         }
     }
-    async loadHref(href: string, base: string, parents: string[] = []): Promise<string> {
-        if (isExternal(href)) return href
-        const path = resolveURL(href, base)
-        if (parents.includes(path)) return 'data:,'
+
+    #waitsFor(from: string, target: string, seen?: Set<string>): boolean {
+        if (from === target) return true
+        const pending = this.#pending.get(from)
+        if (!pending || seen?.has(from)) return false
+        seen ??= new Set()
+        seen.add(from)
+        for (const child of pending.dependencies)
+            if (this.#waitsFor(child, target, seen)) return true
+        return false
+    }
+
+    async loadHref(href: string, base: string): Promise<string> {
+        if (href.startsWith('#') || isExternal(href)) return href
+        const resolved = resolveURL(href, base)
+        const separator = resolved.indexOf('#')
+        const path = separator === -1 ? resolved : resolved.slice(0, separator)
         const item = this.manifestByHref.get(path)
         if (!item) return href
-        return await this.loadItem(item, [...parents, base]) ?? ''
+        // Two independently started resources can import each other.
+        if (this.#waitsFor(path, base)) return 'data:,'
+        this.#pending.get(base)?.dependencies.add(path)
+        const url = await this.loadItem(item, base)
+        return url ? url + (separator === -1 ? '' : resolved.slice(separator)) : ''
     }
-    async loadReplaced(item: ManifestItem, parents: string[] = []) {
+    async loadReplaced(item: ManifestItem, parent?: string) {
         const { href, mediaType } = item
-        const parent = parents.at(-1)
         const str = await this.loadText(href)
         if (!str) return null
 
-        // note that one can also just use `replaceString` for everything:
-        // ```
-        // const replaced = await this.replaceString(str, href, parents)
-        // return this.createURL(href, replaced, mediaType, parent)
-        // ```
-        // which is basically what Epub.js does, which is simpler, but will
-        // break things like iframes (because you don't want to replace links)
-        // or text that just happen to be paths
-
-        // parse and replace in HTML
-        if ([MIME.XHTML, MIME.HTML, MIME.SVG].includes(mediaType)) {
-            let doc = new DOMParser().parseFromString(str,
-                mediaType as DOMParserSupportedType)
-            // change to HTML if it's not valid XHTML
-            if (mediaType === MIME.XHTML && (doc.querySelector('parsererror')
-            || !doc.documentElement?.namespaceURI)) {
-                console.warn(doc.querySelector('parsererror')?.textContent ?? 'Invalid XHTML')
-                item.mediaType = MIME.HTML
-                doc = new DOMParser().parseFromString(str,
-                    item.mediaType as DOMParserSupportedType)
-            }
-            doc.querySelectorAll('script').forEach(el => el.remove())
-            for (const image of doc.querySelectorAll('img'))
-                image.setAttribute('decoding', 'async')
-            // replace hrefs in XML processing instructions
-            // this is mainly for SVGs that use xml-stylesheet
-            if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
-                let child = doc.firstChild
-                while (child instanceof ProcessingInstruction) {
-                    if (child.data) {
-                        const replacedData = await replaceAsync(child.data,
-                            /(?:^|\s*)(href\s*=\s*['"])([^'"]*)(['"])/i,
-                            (_, p1, p2, p3) => this.loadHref(p2, href, parents)
-                                .then(p2 => `${p1}${p2}${p3}`))
-                        child.replaceWith(doc.createProcessingInstruction(
-                            child.target, replacedData))
-                    }
-                    child = child.nextSibling
-                }
-            }
-            // replace hrefs (excluding anchors)
-            const replace = async (el: Element, attr: string) => {
-                const value = el.getAttribute(attr)
-                if (value != null) el.setAttribute(attr,
-                    await this.loadHref(value, href, parents))
-            }
-            await Promise.all([
-                ...Array.from(doc.querySelectorAll('link[href]'), el => replace(el, 'href')),
-                ...Array.from(doc.querySelectorAll('[src]'), el => replace(el, 'src')),
-                ...Array.from(doc.querySelectorAll('[poster]'), el => replace(el, 'poster')),
-                ...Array.from(doc.querySelectorAll('object[data]'), el => replace(el, 'data')),
-                ...Array.from(doc.querySelectorAll('[*|href]:not([href])'), async el =>
-                    el.setAttributeNS(NS.XLINK, 'href', await this.loadHref(
-                        el.getAttributeNS(NS.XLINK, 'href') ?? '', href, parents))),
-                ...Array.from(doc.querySelectorAll('[srcset]'), async el =>
-                    el.setAttribute('srcset', await replaceAsync(el.getAttribute('srcset') ?? '',
-                        /(\s*)(.+?)\s*((?:\s[\d.]+[wx])+\s*(?:,|$)|,\s+|$)/g,
-                        (_, p1, p2, p3) => this.loadHref(p2, href, parents)
-                            .then(p2 => `${p1}${p2}${p3}`)))),
-                ...Array.from(doc.querySelectorAll('style'), async el => {
-                    if (el.textContent) el.textContent =
-                        await this.replaceCSS(el.textContent, href, parents)
-                }),
-                ...Array.from(doc.querySelectorAll('[style]'), async el =>
-                    el.setAttribute('style',
-                        await this.replaceCSS(el.getAttribute('style') ?? '', href, parents))),
-            ])
-            // TODO: replace inline scripts? probably not worth the trouble
-            const result = new XMLSerializer().serializeToString(doc)
-            return this.createURL(href, result, item.mediaType, parent)
+        if (mediaType === MIME.CSS) {
+            const css = this.normalizeCss(await this.replaceCSS(str, href))
+            return this.#store(href, new Blob([css], { type: MIME.CSS }), parent)
         }
 
-        const result = mediaType === MIME.CSS
-            ? await this.replaceCSS(str, href, parents)
-            : await this.replaceString(str, href, parents)
-        return this.createURL(href, result, mediaType, parent)
+        let doc = new DOMParser().parseFromString(str,
+            mediaType as DOMParserSupportedType)
+        // change to HTML if it's not valid XHTML
+        if (mediaType === MIME.XHTML && (doc.querySelector('parsererror')
+        || !doc.documentElement?.namespaceURI)) {
+            console.warn(doc.querySelector('parsererror')?.textContent ?? 'Invalid XHTML')
+            item.mediaType = MIME.HTML
+            doc = new DOMParser().parseFromString(str,
+                item.mediaType as DOMParserSupportedType)
+        }
+        doc.querySelectorAll('script').forEach(el => el.remove())
+        for (const image of doc.querySelectorAll('img'))
+            image.setAttribute('decoding', 'async')
+        // replace hrefs in XML processing instructions
+        // this is mainly for SVGs that use xml-stylesheet
+        if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
+            for (const child of doc.childNodes) {
+                if (!(child instanceof ProcessingInstruction) || !child.data) continue
+                child.data = await replaceAsync(child.data,
+                    /(\bhref\s*=\s*['"])([^'"]*)(['"])/i,
+                    async (_, opening, url, closing) =>
+                        `${opening}${await this.loadHref(url, href)}${closing}`)
+            }
+        }
+        // replace hrefs (excluding anchors)
+        const replace = async (el: Element, attr: string) => {
+            const value = el.getAttribute(attr)
+            if (value != null) el.setAttribute(attr,
+                await this.loadHref(value, href))
+        }
+        await Promise.all([
+            ...Array.from(doc.querySelectorAll('link[href]'), el => replace(el, 'href')),
+            ...Array.from(doc.querySelectorAll('[src]'), el => replace(el, 'src')),
+            ...Array.from(doc.querySelectorAll('[poster]'), el => replace(el, 'poster')),
+            ...Array.from(doc.querySelectorAll('object[data]'), el => replace(el, 'data')),
+            ...Array.from(doc.querySelectorAll('[*|href]:not([href])'), async el => {
+                const attr = el.getAttributeNodeNS(NS.XLINK, 'href')
+                if (attr) attr.value = await this.loadHref(attr.value, href)
+            }),
+            ...Array.from(doc.querySelectorAll('[srcset]'), async el =>
+                el.setAttribute('srcset', await replaceAsync(el.getAttribute('srcset') ?? '',
+                    /(\s*)(.+?)\s*((?:\s[\d.]+[wx])+\s*(?:,|$)|,\s+|$)/g,
+                    (_, p1, p2, p3) => this.loadHref(p2, href)
+                        .then(p2 => `${p1}${p2}${p3}`)))),
+            ...Array.from(doc.querySelectorAll('style'), async el => {
+                if (el.textContent) el.textContent =
+                    await this.replaceCSS(el.textContent, href)
+            }),
+            ...Array.from(doc.querySelectorAll('[style]'), async el =>
+                el.setAttribute('style',
+                    await this.replaceCSS(el.getAttribute('style') ?? '', href))),
+        ])
+        const result = new XMLSerializer().serializeToString(doc)
+        return this.#store(href, new Blob([result], { type: item.mediaType }), parent)
     }
-    async replaceCSS(str: string, href: string, parents: string[] = []) {
+    async replaceCSS(str: string, href: string) {
         const replacedUrls = await replaceAsync(str,
             /url\(\s*["']?([^'"\n]*?)\s*["']?\s*\)/gi,
-            (_, url) => this.loadHref(url, href, parents)
+            (_, url) => this.loadHref(url, href)
                 .then(url => `url("${url}")`))
         // apart from `url()`, strings can be used for `@import` (but why?!)
         return replaceAsync(replacedUrls,
             /@import\s*["']([^"'\n]*?)["']/gi,
-            (_, url) => this.loadHref(url, href, parents)
+            (_, url) => this.loadHref(url, href)
                 .then(url => `@import "${url}"`))
-    }
-    // find & replace all possible relative paths for all assets without parsing
-    replaceString(str: string, href: string, parents: string[] = []) {
-        const assetMap = new Map<string, ManifestItem>()
-        const urls = this.assets.map(asset => {
-            // do not replace references to the file itself
-            if (asset.href === href) return
-            // href was decoded and resolved when parsing the manifest
-            const relative = pathRelative(pathDirname(href), asset.href)
-            const relativeEnc = encodeURI(relative)
-            const rootRelative = '/' + asset.href
-            const rootRelativeEnc = encodeURI(rootRelative)
-            const set = new Set([relative, relativeEnc, rootRelative, rootRelativeEnc])
-            for (const url of set) assetMap.set(url, asset)
-            return Array.from(set)
-        }).flat().filter((url): url is string => !!url)
-        if (!urls.length) return str
-        const regex = new RegExp(urls.map(RegExp.escape).join('|'), 'g')
-        return replaceAsync(str, regex, async match =>
-            this.loadItem(assetMap.get(match.replace(/^\//, '')),
-                parents.concat(href)))
     }
     async loadSection(item: ManifestItem) {
         const url = await this.loadItem(item)
         if (url) this.#cache.pin(item.href)
         return url
     }
-    unloadSection(item?: ManifestItem) {
-        if (item) this.#cache.release(item.href)
+    unloadSection(item: ManifestItem) {
+        this.#cache.release(item.href)
     }
     destroy() {
         this.#destroyed = true
@@ -888,17 +801,16 @@ export class EPUB implements Book {
     metadata?: BookMetadata
     rendition: BookRendition = {}
     dir?: string
-    transformTarget!: EventTarget
     resources!: Resources
     #loader?: Loader
     readonly #encryption: Encryption
     readonly #destroySource?: () => void | Promise<void>
-    constructor({ loadText, loadBlob, getSize, sha1, destroy }: EPUBSource) {
+    constructor({ loadText, loadBlob, getSize, destroy }: EPUBSource, private readonly normalizeCss: (css: string) => string) {
         this.loadText = async path => await loadText(path)
         this.loadBlob = async path => await loadBlob(path)
         this.getSize = getSize
         this.#destroySource = destroy
-        this.#encryption = new Encryption(deobfuscators(sha1))
+        this.#encryption = new Encryption(deobfuscators)
     }
     async #loadXML(uri: string) {
         const str = await this.loadText(uri)
@@ -937,29 +849,21 @@ ${parseError.textContent}`)
                 const blob = await this.loadBlob(uri)
                 return blob ? this.#encryption.getDecoder(uri)(blob) : null
             },
-            this.resources,
+            this.resources.manifestByHref,
+            this.normalizeCss,
         )
         this.#loader = loader
-        this.transformTarget = loader.eventTarget
-        this.sections = this.resources.spine.flatMap((spineItem, index): BookSection[] => {
-            const { idref, linear, properties = [] } = spineItem
-            const item = this.resources.getItemByID(idref)
-            if (!item) {
-                console.warn(`Could not find item with ID "${idref}" in manifest`)
-                return []
-            }
-            return [{
-                id: item.href,
-                load: () => loader.loadSection(item),
-                unload: () => loader.unloadSection(item),
-                createDocument: () => this.loadDocument(item),
-                size: this.getSize(item.href),
-                cfi: this.resources.cfis[index],
-                linear: linear ?? undefined,
-                pageSpread: getPageSpread(properties),
-                resolveHref: href => resolveURL(href, item.href),
-            }]
-        })
+        this.sections = this.resources.spine.map(({ item, cfi, linear, properties }) => ({
+            id: item.href,
+            load: () => loader.loadSection(item),
+            unload: () => loader.unloadSection(item),
+            createDocument: () => this.loadDocument(item),
+            size: this.getSize(item.href),
+            cfi,
+            linear,
+            pageSpread: getPageSpread(properties),
+            resolveHref: href => resolveURL(href, item.href),
+        }))
 
         const { navPath, ncxPath } = this.resources
         if (navPath) try {
@@ -1022,7 +926,7 @@ ${parseError.textContent}`)
         const [path, hash] = href.split('#')
         const item = this.resources.getItemByHref(decodeURI(path))
         if (!item) return null
-        const index = this.resources.spine.findIndex(({ idref }) => idref === item.id)
+        const index = this.resources.spine.findIndex(section => section.item === item)
         return {
             index,
             ...(hash ? { anchor: (doc: Document) => getHTMLFragment(doc, hash) } : {}),

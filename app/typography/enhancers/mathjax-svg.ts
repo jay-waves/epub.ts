@@ -12,23 +12,10 @@ import { MathML } from "@mathjax/src/js/input/mathml.js";
 import { mathjax } from "@mathjax/src/js/mathjax.js";
 import { SVG } from "@mathjax/src/js/output/svg.js";
 
-const commonFontModules = new Set([
-  "accents",
-  "arrows",
-  "calligraphic",
-  "double-struck",
-  "fraktur",
-  "latin",
-  "math",
-  "script",
-  "shapes",
-  "symbols",
-  "variants",
-]);
-
 const dynamicFontModules = import.meta.glob(
   "/node_modules/@mathjax/mathjax-newcm-font/mjs/svg/dynamic/{accents,arrows,calligraphic,double-struck,fraktur,latin,math,script,shapes,symbols,variants}.js",
 );
+const fontModulePath = "/node_modules/@mathjax/mathjax-newcm-font/mjs/svg/dynamic/";
 
 // Unregistered ranges are rendered as system-font text inside MathJax's SVG.
 // The formula keeps MathJax layout without shipping every NewCM language and
@@ -37,13 +24,13 @@ const fontData = MathJaxNewcmFont as unknown as {
   dynamicFiles: Record<string, unknown>;
 };
 for (const name of Object.keys(fontData.dynamicFiles)) {
-  if (!commonFontModules.has(name)) delete fontData.dynamicFiles[name];
+  if (!Object.hasOwn(dynamicFontModules, `${fontModulePath}${name}.js`)) delete fontData.dynamicFiles[name];
 }
 
 mathjax.asyncLoad = async (name: string) => {
   const filename = name.split("/").pop();
   const load = filename
-    ? dynamicFontModules[`/node_modules/@mathjax/mathjax-newcm-font/mjs/svg/dynamic/${filename}`]
+    ? dynamicFontModules[fontModulePath + filename]
     : undefined;
   if (!load) throw new Error(`Unsupported MathJax dynamic module: ${name}`);
   return load();
@@ -99,7 +86,6 @@ export function createMathJaxSvgRenderer() {
   };
 
   return {
-    cacheKey: "mathjax-newcm-compact-svg-1-b12-global",
     async render(source: string, options: MathJaxSvgRenderOptions) {
       return await mathDocument.convertPromise(source, options) as Element;
     },

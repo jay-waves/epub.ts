@@ -66,7 +66,7 @@ Browser LLM requests always send `reasoning_effort: "none"` through the OpenAI-c
 
 API keys stay in memory by default and disappear when the page reloads or closes. **Remember API key in this browser** is an explicit opt-in to unencrypted browser storage; the warning below the switch explains the risks. Neither mode protects against injected scripts (XSS). Use a separate, revocable key with a hard spending limit. **Clear key** removes the current key and revokes persistence. Model settings and the reusable prompt are saved separately from reader typography; LLM Reset restores provider defaults while preserving the Translate prompt. Clearing the Translate prompt restores the default browser-language template when it saves. Token usage is counted for the current page and resets on model changes.
 
-Upgrading from the Go LLM proxy removes its stored AI configuration and `master.key`, without exporting credentials to the browser. Re-enter your provider settings and key. Existing reading preferences, documents, and browser-side custom prompts are preserved.
+The desktop service removes credentials left by the retired Go LLM proxy. Enter provider settings and a key in the browser's LLM card.
 
 ### Application variants
 
@@ -78,9 +78,7 @@ Key platform differences:
 | Web | Select or drop a file; OS file associations are unavailable | Files opened through the picker can be saved directly; dropped files are saved as downloaded copies |
 | Desktop | Launch without arguments to show the welcome screen, or open a file through an OS file association | Associated files are written back by the local service; files selected on the welcome screen use browser-based saving |
 
-Dropping support for old browsers does not mean dropping support for old books.
-The parser and typography layers retain common EPUB 2 and EPUB 3 repairs, including legacy namespaces and `xlink:href`, `-epub-*` CSS normalization, irregular metadata, and migration of existing annotation data.
-These paths preserve publication compatibility, not obsolete browser runtimes.
+The reader handles common EPUB 2 and EPUB 3 variations, including legacy namespaces and `xlink:href`, `-epub-*` CSS, irregular metadata, and annotations embedded in EPUBs.
 
 <img src="assets/screenshot1.png" width="800">
 

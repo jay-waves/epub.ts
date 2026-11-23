@@ -2,7 +2,6 @@ import { platform } from "#platform";
 import { READER_LATIN_FONT_FAMILY, READER_MONO_FONT_FAMILY } from "./styles/book-styles";
 import { startupTrace } from "../startup-trace";
 
-const documentFontLoads = new WeakMap<Document, Promise<void>>();
 const FONT_LOAD_TIMEOUT = 2_000;
 let readerFontsReady: Promise<void> | undefined;
 
@@ -18,37 +17,20 @@ export function preloadReaderFonts() {
   if (readerFontsReady) return readerFontsReady;
 
   const profile = platform.readerProfile;
-  const fontUrls = [profile.latinFontUrl, profile.latinItalicFontUrl, profile.monoFontUrl];
-  startupTrace.start("reader-font-loading", {
-    fonts: [
-      { family: READER_LATIN_FONT_FAMILY, format: profile.latinFontFormat, style: "normal", url: profile.latinFontUrl },
-      { family: READER_LATIN_FONT_FAMILY, format: profile.latinItalicFontFormat, style: "italic", url: profile.latinItalicFontUrl },
-      { family: READER_MONO_FONT_FAMILY, format: profile.monoFontFormat, style: "normal", url: profile.monoFontUrl },
-    ],
-  });
-  const fontLoads = [
-    new FontFace(
-      READER_LATIN_FONT_FAMILY,
-      `url("${profile.latinFontUrl}") format("${profile.latinFontFormat}")`,
-      { style: "normal", weight: "400 800" },
-    ).load(),
-    new FontFace(
-      READER_LATIN_FONT_FAMILY,
-      `url("${profile.latinItalicFontUrl}") format("${profile.latinItalicFontFormat}")`,
-      { style: "italic", weight: "400 800" },
-    ).load(),
-    new FontFace(
-      READER_MONO_FONT_FAMILY,
-      `url("${profile.monoFontUrl}") format("${profile.monoFontFormat}")`,
-      { style: "normal", weight: profile.monoFontWeight },
-    ).load(),
+  const fonts = [
+    { family: READER_LATIN_FONT_FAMILY, format: profile.latinFontFormat, style: "normal", url: profile.latinFontUrl, weight: "400 800" },
+    { family: READER_LATIN_FONT_FAMILY, format: profile.latinItalicFontFormat, style: "italic", url: profile.latinItalicFontUrl, weight: "400 800" },
+    { family: READER_MONO_FONT_FAMILY, format: profile.monoFontFormat, style: "normal", url: profile.monoFontUrl, weight: profile.monoFontWeight },
   ];
-
+  startupTrace.start("reader-font-loading", { fonts });
+  const fontLoads = fonts.map(({ family, format, style, url, weight }) =>
+    new FontFace(family, `url("${url}") format("${format}")`, { style, weight }).load(),
+  );
   readerFontsReady = Promise.all(fontLoads)
-    .then((fonts) => {
-      fonts.forEach((font) => document.fonts.add(font));
+    .then((loaded) => {
+      loaded.forEach((font) => document.fonts.add(font));
       startupTrace.complete("reader-font-loading", {
-        ...startupTrace.fontResources(fontUrls),
+        ...startupTrace.fontResources(fonts.map(({ url }) => url)),
       });
     })
     .catch((error) => {
@@ -74,17 +56,8 @@ function waitAtMost(task: Promise<unknown>, timeout: number) {
 }
 
 export function loadDocumentFonts(doc: Document, queries: string[]) {
-  let fontsReady = documentFontLoads.get(doc);
-  if (!fontsReady) {
-    fontsReady = waitAtMost(
-      Promise.all(queries.map((query) => doc.fonts.load(query))),
-      FONT_LOAD_TIMEOUT,
-    )
-      .then(() => undefined)
-      .catch((error) => {
-        console.warn("Failed to load reader document fonts.", error);
-      });
-    documentFontLoads.set(doc, fontsReady);
-  }
-  return fontsReady;
+  return waitAtMost(Promise.all(queries.map((query) => doc.fonts.load(query))), FONT_LOAD_TIMEOUT)
+    .catch((error) => {
+      console.warn("Failed to load reader document fonts.", error);
+    });
 }

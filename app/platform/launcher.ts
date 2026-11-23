@@ -1,11 +1,7 @@
-import { browserAiCapabilities } from "./browser-ai";
-import { browserLocalDocumentCapabilities } from "./browser-files";
-import { openExternal, createBundledReaderProfile } from "./shared";
 import type { ReaderAnnotation } from "../epub/annotation";
 import type {
   EpubFileHandle,
   PlatformDocument,
-  ViewerPlatform,
 } from "./types";
 import { startupTrace } from "../startup-trace";
 
@@ -34,19 +30,16 @@ function filenameFromDisposition(value: string | null) {
       // Fall through to the quoted filename.
     }
   }
-  return value?.match(/filename="([^"]*)"/i)?.[1]?.replace(/[\r\n]/g, "") || "book.epub";
+  const match = value?.match(/;\s*filename=(?:"((?:\\.|[^"\\])*)"|([^;\s]+))/i);
+  return (match?.[1]?.replace(/\\(.)/g, "$1") ?? match?.[2]) || "book.epub";
 }
 
 class EpubLauncherSession implements EpubFileHandle {
   readonly resourceUrl: string;
-  name = "book.epub";
   private version = "";
 
-  constructor(documentId: string) {
-    this.resourceUrl = new URL(
-      `/api/documents/${encodeURIComponent(documentId)}`,
-      window.location.origin,
-    ).href;
+  constructor(encodedAlias: string) {
+    this.resourceUrl = new URL(`/api/documents/${encodedAlias}`, window.location.origin).href;
   }
 
   async openDocument(): Promise<PlatformDocument> {
@@ -61,10 +54,11 @@ class EpubLauncherSession implements EpubFileHandle {
       startupTrace.fail("launcher-resource-check", error, { url: this.resourceUrl });
       throw error;
     }
+    const version = stripEtag(response.headers.get("ETag"));
     startupTrace.complete("launcher-resource-check", {
       contentLengthBytes: Number(response.headers.get("Content-Length")) || undefined,
       status: response.status,
-      version: stripEtag(response.headers.get("ETag")) || undefined,
+      version: version || undefined,
     });
     if (!response.ok) {
       if (response.status === 410) {
@@ -73,38 +67,39 @@ class EpubLauncherSession implements EpubFileHandle {
       throw new Error(`EPUB.ts could not open the document (${response.status}).`);
     }
 
-    this.version = stripEtag(response.headers.get("ETag"));
-    if (!this.version) throw new Error("EPUB.ts did not provide a document version.");
-    this.name = filenameFromDisposition(response.headers.get("Content-Disposition"));
+    if (!version) throw new Error("EPUB.ts did not provide a document version.");
+    this.version = version;
+    const name = filenameFromDisposition(response.headers.get("Content-Disposition"));
 
     return {
       input: this.resourceUrl,
-      sourceUrl: this.resourceUrl,
-      key: `epub.ts:${this.resourceUrl}`,
-      name: this.name,
-      sourceLabel: this.name,
+      name,
+      sourceLabel: name,
       fileHandle: this,
+      metadata: {
+        read: (key) => this.readMetadata(key),
+        write: (key, value) => this.writeMetadata(key, value),
+      },
     };
   }
 
   async prepareWrite() {
-    if (!this.version) await this.openDocument();
     return {
       saveAnnotations: (highlights: readonly ReaderAnnotation[]) => this.saveAnnotations(highlights),
     };
   }
 
-  async readMetadata<Value>(key: string): Promise<Value | undefined> {
+  private async readMetadata<Value>(key: string): Promise<Value | undefined> {
     const url = new URL(`${this.resourceUrl}/metadata`);
     url.searchParams.set("key", key);
     const response = await fetch(url, { cache: "no-store" });
-    if (response.status === 404) return undefined;
+    if (response.status === 204) return undefined;
     if (!response.ok) throw new Error(`EPUB.ts could not read viewer metadata (${response.status}).`);
     const result = await response.json() as { value: Value };
     return result.value;
   }
 
-  async writeMetadata<Value>(key: string, value: Value): Promise<void> {
+  private async writeMetadata<Value>(key: string, value: Value): Promise<void> {
     const response = await fetch(`${this.resourceUrl}/metadata`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -155,30 +150,7 @@ class EpubLauncherSession implements EpubFileHandle {
   }
 }
 
-function createEpubLauncherSession() {
-  const documentId = new URLSearchParams(window.location.search).get("launcherDocument")
-  || (window.location.pathname.startsWith("/read/") ? decodeURIComponent(window.location.pathname.slice(6)) : null);
-  return documentId ? new EpubLauncherSession(documentId) : null;
+export function loadLauncherDocument() {
+  const alias = window.location.pathname.match(/^\/read\/([^/]+)$/)?.[1];
+  return alias ? new EpubLauncherSession(alias).openDocument() : undefined;
 }
-
-const launcher = createEpubLauncherSession();
-
-function getViewerAssetUrl(filename: string) {
-  const url = new URL(filename, window.location.pathname.startsWith("/read/") ? `${window.location.origin}/` : document.baseURI);
-  url.searchParams.set("v", `${__EPUB_TS_VERSION__}-${__EPUB_TS_BUILD_TIME__}`);
-  return url.href;
-}
-
-export const platform: ViewerPlatform = {
-  ...browserAiCapabilities,
-  readerProfile: createBundledReaderProfile(getViewerAssetUrl),
-  loadInitialDocument: () => launcher?.openDocument(),
-  ...browserLocalDocumentCapabilities,
-  openExternal,
-  readViewerMetadata: (key) => launcher
-    ? launcher.readMetadata(key)
-    : Promise.resolve(undefined),
-  writeViewerMetadata: (key, value) => launcher
-    ? launcher.writeMetadata(key, value)
-    : Promise.reject(new Error("The launcher document is unavailable.")),
-};

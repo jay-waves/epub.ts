@@ -14,8 +14,6 @@ type RenderedFormula = {
 
 const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
 const MATH_TEXT_SPACING = "0.25em";
-const enhancedMathDocuments = new WeakSet<Document>();
-const normalizedMathDocuments = new WeakSet<Document>();
 let mathRendererReady: Promise<MathJaxSvgRenderer> | null = null;
 let pendingMathRender = Promise.resolve();
 
@@ -45,17 +43,15 @@ export function prepareMathRenderer() {
 
 export async function renderMathDocument(
   doc: Document,
-  isCurrent: () => boolean,
+  signal: AbortSignal,
   rendererReady?: Promise<MathJaxSvgRenderer>,
 ) {
-  normalizeMathDocument(doc);
-  if (enhancedMathDocuments.has(doc)) return;
+  normalizeTextSubscripts(doc);
+  normalizeLatinMathIdentifiers(doc);
+  normalizeMathTextSpacing(doc);
 
-  const formulas = Array.from(doc.querySelectorAll<MathMLElement>('math[display="block"]'));
-  if (!formulas.length) {
-    enhancedMathDocuments.add(doc);
-    return;
-  }
+  const formulas = doc.querySelectorAll<MathMLElement>('math[display="block"]');
+  if (!formulas.length) return;
 
   let renderer: MathJaxSvgRenderer;
   try {
@@ -64,11 +60,9 @@ export async function renderMathDocument(
     console.warn("Failed to load MathJax; keeping native MathML.", error);
     return;
   }
-  if (!isCurrent()) return;
+  if (signal.aborted) return;
 
-  await enqueueMathRender(async () => {
-    await renderMathFormulas(doc, formulas, renderer, isCurrent);
-  });
+  await enqueueMathRender(() => renderMathFormulas(doc, formulas, renderer, signal));
 }
 
 function enqueueMathRender(render: () => Promise<void>) {
@@ -79,13 +73,13 @@ function enqueueMathRender(render: () => Promise<void>) {
 
 async function renderMathFormulas(
   doc: Document,
-  formulas: MathMLElement[],
+  formulas: NodeListOf<MathMLElement>,
   renderer: MathJaxSvgRenderer,
-  isCurrent: () => boolean,
+  signal: AbortSignal,
 ) {
   const rendered: RenderedFormula[] = [];
   for (const formula of formulas) {
-    if (!formula.isConnected || !isCurrent()) return;
+    if (!formula.isConnected || signal.aborted) return;
 
     try {
       const style = doc.defaultView?.getComputedStyle(formula);
@@ -100,13 +94,13 @@ async function renderMathFormulas(
         ex: em / 2,
         family: style?.fontFamily ?? "",
       };
-      const cacheKey = JSON.stringify([renderer.cacheKey, source, options]);
+      const cacheKey = JSON.stringify([source, options]);
       const cached = getCachedMathSvg(cacheKey);
       const container = cached
         ? parseMathContainer(doc, cached)
         : await renderer.render(source, options);
       if (!cached && container) cacheMathSvg(cacheKey, container.outerHTML);
-      if (!formula.isConnected || !isCurrent()) return;
+      if (!formula.isConnected || signal.aborted) return;
       if (!container || container.localName !== "mjx-container") continue;
       renderer.mount(doc, container);
       rendered.push({ formula, container });
@@ -115,7 +109,7 @@ async function renderMathFormulas(
     }
   }
 
-  if (!rendered.length || !isCurrent()) return;
+  if (signal.aborted) return;
 
   for (const { formula, container: sourceContainer } of rendered) {
     if (!formula.isConnected) continue;
@@ -124,23 +118,12 @@ async function renderMathFormulas(
     decorateMathContainer(container, formula);
     formula.replaceWith(container);
   }
-
-  enhancedMathDocuments.add(doc);
 }
 
 function parseMathContainer(doc: Document, markup: string) {
   const template = doc.createElement("template");
   template.innerHTML = markup;
   return template.content.firstElementChild;
-}
-
-function normalizeMathDocument(doc: Document) {
-  if (normalizedMathDocuments.has(doc)) return;
-  normalizedMathDocuments.add(doc);
-
-  normalizeTextSubscripts(doc);
-  normalizeLatinMathIdentifiers(doc);
-  normalizeMathTextSpacing(doc);
 }
 
 function normalizeMathTextSpacing(doc: Document) {

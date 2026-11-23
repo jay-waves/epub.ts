@@ -2,10 +2,22 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"testing"
 )
+
+func TestMissingViewerMetadataReturnsNoContent(t *testing.T) {
+	app := &App{registry: &Registry{path: filepath.Join(t.TempDir(), stateFilename)}}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/metadata?key=reading-position:book", nil)
+	app.handleViewerMetadata(Document{ID: "document"}, response, request)
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
+	}
+}
 
 func TestViewerMetadataPersistsOutsideBrowserStorage(t *testing.T) {
 	directory := t.TempDir()

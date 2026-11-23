@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,8 +73,9 @@ func (resource *Resource) Serve(response http.ResponseWriter, request *http.Requ
 	}
 
 	response.Header().Set("ETag", quoteETag(version))
-	response.Header().Set("Content-Disposition", contentDisposition(filepath.Base(resource.path)))
-	http.ServeContent(response, request, filepath.Base(resource.path), info.ModTime(), file)
+	name := filepath.Base(resource.path)
+	response.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+	http.ServeContent(response, request, name, info.ModTime(), file)
 	return nil
 }
 
@@ -127,39 +129,4 @@ func quoteETag(value string) string {
 
 func unquoteETag(value string) string {
 	return strings.Trim(strings.TrimSpace(value), `"`)
-}
-
-func contentDisposition(filename string) string {
-	var fallback strings.Builder
-	for _, character := range filename {
-		if character >= 0x20 && character <= 0x7e && character != '"' && character != '\\' {
-			fallback.WriteRune(character)
-		} else {
-			fallback.WriteByte('_')
-		}
-	}
-	return fmt.Sprintf(
-		`inline; filename="%s"; filename*=UTF-8''%s`,
-		fallback.String(),
-		encodeRFC5987(filename),
-	)
-}
-
-func encodeRFC5987(value string) string {
-	const hexadecimal = "0123456789ABCDEF"
-	var encoded strings.Builder
-	for index := 0; index < len(value); index++ {
-		character := value[index]
-		if character >= 'a' && character <= 'z' ||
-			character >= 'A' && character <= 'Z' ||
-			character >= '0' && character <= '9' ||
-			strings.ContainsRune("!#$&+-.^_`|~", rune(character)) {
-			encoded.WriteByte(character)
-			continue
-		}
-		encoded.WriteByte('%')
-		encoded.WriteByte(hexadecimal[character>>4])
-		encoded.WriteByte(hexadecimal[character&0x0f])
-	}
-	return encoded.String()
 }

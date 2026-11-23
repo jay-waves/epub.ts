@@ -34,38 +34,18 @@ export type Location = SectionLocation & Omit<RelocateDetail, "fraction" | "size
 export class Navigation {
   readonly book: Book;
   readonly #sections: SectionIndex;
-  #pages?: TocIndex;
+  readonly #pages: TocIndex;
   #renderer?: Renderer;
-  #toc?: TocIndex;
+  readonly #toc: TocIndex;
 
-  private constructor(book: Book) {
+  constructor(book: Book) {
     this.book = book;
     this.#sections = new SectionIndex(book.sections, 1_500, 1_600);
-  }
-
-  static async create(book: Book) {
-    const navigation = new Navigation(book);
-    await navigation.#indexToc();
-    return navigation;
-  }
-
-  async #indexToc() {
-    const { getTOCFragment, splitTOCHref } = this.book;
-    if (!getTOCFragment || !splitTOCHref) return;
-    const ids = this.book.sections.map((section) => section.id);
-    const init = (toc: TocItem[]) => {
-      const index = new TocIndex();
-      return index.init({
-        toc,
-        ids,
-        splitHref: splitTOCHref.bind(this.book),
-        getFragment: getTOCFragment.bind(this.book),
-      }).then(() => index);
-    };
-    [this.#toc, this.#pages] = await Promise.all([
-      init(this.book.toc ?? []),
-      init(this.book.pageList ?? []),
-    ]);
+    const ids = book.sections.map((section) => section.id);
+    const splitHref = book.splitTOCHref.bind(book);
+    const getFragment = book.getTOCFragment.bind(book);
+    this.#toc = new TocIndex(book.toc ?? [], ids, splitHref, getFragment);
+    this.#pages = new TocIndex(book.pageList ?? [], ids, splitHref, getFragment);
   }
 
   attach(renderer: Renderer) {
@@ -77,7 +57,7 @@ export class Navigation {
   }
 
   cfi(index: number, range?: Range) {
-    const base = this.book.sections[index]?.cfi ?? CFI.fake.fromIndex(index);
+    const base = this.book.sections[index].cfi;
     return range ? CFI.joinIndir(base, CFI.fromRange(range, cfiFilter)) : base;
   }
 
@@ -87,7 +67,7 @@ export class Navigation {
       if (typeof target === "object") resolved = target;
       else if (typeof target === "string") {
         resolved = CFI.isCFI.test(target)
-          ? this.#resolveCfi(target)
+          ? this.book.resolveCFI(target, cfiFilter)
           : this.book.resolveHref(target) ?? undefined;
       }
       return resolved
@@ -100,15 +80,6 @@ export class Navigation {
       console.error(`Could not resolve target ${String(target)}`, error);
       return undefined;
     }
-  }
-
-  #resolveCfi(cfi: string): ResolvedNavigationTarget {
-    if (this.book.resolveCFI) return this.book.resolveCFI(cfi, cfiFilter);
-    const parts = CFI.parse(cfi);
-    const [spine, ...path] = Array.isArray(parts) ? parts : parts.parent;
-    const local = Array.isArray(parts) ? path : { ...parts, parent: path };
-    const index = spine ? CFI.fake.toIndex(spine) : -1;
-    return { index, anchor: (doc) => CFI.toRange(doc, local, cfiFilter) };
   }
 
   async go(target: Target, options: GoOptions = {}) {
@@ -130,13 +101,7 @@ export class Navigation {
     let lastError: unknown;
     if (position?.cfi) {
       try {
-        const resolved = this.resolve(position.cfi);
-        if (!resolved) throw new Error(`Could not resolve saved CFI ${position.cfi}`);
-        const isSectionStartFallback = typeof position.fraction === "number"
-          && position.cfi === this.cfi(resolved.index);
-        // Older versions stored the section base when no exact Range existed.
-        // Prefer their accompanying progress instead of restoring that lossy CFI.
-        if (!isSectionStartFallback) return await this.go(resolved);
+        return await this.go(position.cfi);
       } catch (error) {
         lastError = error;
       }
@@ -212,8 +177,8 @@ export class Navigation {
       index,
       ...progress,
       ...(cfi ? { cfi } : {}),
-      pageItem: this.#pages?.get(index, range),
-      tocItem: this.#toc?.get(index, range),
+      pageItem: this.#pages.get(index, range),
+      tocItem: this.#toc.get(index, range),
     };
   }
 
@@ -222,7 +187,7 @@ export class Navigation {
   }
 
   label(index: number) {
-    return this.#toc?.get(index)?.label ?? "";
+    return this.#toc.get(index)?.label ?? "";
   }
 
   #getRenderer() {

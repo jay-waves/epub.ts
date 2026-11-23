@@ -1,7 +1,7 @@
 import type { ReaderAnnotation } from "../epub/annotation";
 
 type EpubFileWriter =
-  | { save(blob: Blob): Promise<boolean> }
+  | { save(blob: Blob): Promise<boolean>; canOverwriteSource?: boolean }
   | { saveAnnotations(highlights: readonly ReaderAnnotation[]): Promise<boolean> };
 
 /**
@@ -17,12 +17,15 @@ export interface EpubFileHandle {
 
 export interface PlatformDocument {
   readonly input: File | string;
-  readonly sourceUrl: string;
-  readonly key: string;
   readonly name: string;
   readonly sourceLabel: string;
   readonly fileHandle: EpubFileHandle;
-  release?(): void;
+  readonly metadata: ViewerMetadata;
+}
+
+export interface ViewerMetadata {
+  read<Value>(key: string): Promise<Value | undefined>;
+  write<Value>(key: string, value: Value): Promise<void>;
 }
 
 export interface ReaderProfile {
@@ -34,24 +37,20 @@ export interface ReaderProfile {
   readonly monoFontUrl: string;
   readonly monoFontFormat: string;
   readonly monoFontWeight: string;
-  readonly fontSizeAdjust: string;
   readonly lineHeightOffset: number;
 }
 
 export interface ViewerPlatform {
+  readonly logoUrl: string;
   readonly readerProfile: ReaderProfile;
   loadInitialDocument(): Promise<PlatformDocument> | undefined;
   openLocalDocument(file: File): PlatformDocument;
   pickLocalDocument?(): Promise<PlatformDocument | undefined>;
   openExternal(url: string): void;
-  readViewerMetadata<Value>(key: string): Promise<Value | undefined>;
-  writeViewerMetadata<Value>(key: string, value: Value): Promise<void>;
-  requestAi?(request: AiRequest, signal?: AbortSignal, onText?: (text: string) => void): Promise<string>;
-  getAiConfig?(): Promise<AiConfig>;
-  setAiConfig?(config: AiConfigUpdate): Promise<void>;
 }
 
 export type AiConfig = { model: string; baseUrl: string; apiKeyConfigured: boolean; rememberApiKey: boolean; prompt: string; totalTokens: number };
 export type AiConfigUpdate = Partial<Omit<AiConfig, "apiKeyConfigured" | "totalTokens">> & { apiKey?: string; reset?: boolean };
 export type AiMessage = { role: "user" | "assistant"; content: string };
 export type AiRequest = { text: string; history?: AiMessage[]; task?: "translate" };
+export type RequestAi = (request: AiRequest, signal?: AbortSignal, onText?: (text: string) => void) => Promise<string>;
