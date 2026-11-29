@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronRight } from "lucide-react";
 import type { TocItem } from "../../../renderer";
 import type { TocState } from "../model";
 import { normalizeTocHref } from "../../../epub/metadata";
@@ -83,6 +84,7 @@ function TocTreeItem({
   const isSelected = selectedKey === itemKey || (selectedKey === null && isCurrent);
   const className = depth === 0 ? "toc-link toc-link-primary" : "toc-link";
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const indent = { "--toc-depth": depth } as CSSProperties;
 
   useLayoutEffect(() => {
     if (isCurrent || hasCurrentChild) detailsRef.current?.setAttribute("open", "");
@@ -114,11 +116,13 @@ function TocTreeItem({
             aria-current={isCurrent ? "page" : undefined}
             className={`${className} toc-summary`}
             data-selected={isSelected ? "true" : undefined}
+            style={indent}
             onClick={(event) => {
               event.preventDefault();
               handleSummaryClick();
             }}
           >
+            <ChevronRight aria-hidden="true" className="toc-disclosure" />
             <span className="toc-link-label">{item.label ?? "Untitled section"}</span>
           </summary>
           <ul className="toc-child-list">
@@ -146,6 +150,7 @@ function TocTreeItem({
         aria-current={isCurrent ? "page" : undefined}
         className={className}
         data-selected={isSelected ? "true" : undefined}
+        style={indent}
         type="button"
         onClick={() => {
           onSelect(itemKey);

@@ -20,21 +20,26 @@
     --reader-control-strong-fg: var(--reader-chrome-fg, #1f2933);
     --reader-control-hover-bg: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 6%, var(--reader-surface-bg));
     --reader-control-hover-fg: var(--reader-control-strong-fg);
-    --reader-field-bg: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 3%, var(--reader-surface-bg));
-    --reader-field-placeholder: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 52%, var(--reader-surface-bg));
+    --reader-field-bg: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 6%, var(--reader-surface-bg));
+    --reader-field-placeholder: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 74%, var(--reader-surface-bg));
     --reader-selection-bg: color-mix(in srgb, var(--reader-accent-primary, #2563eb) 10%, var(--reader-surface-bg));
-    --reader-toc-hover-bg: var(--reader-control-hover-bg);
-    --reader-danger-fg: #a65f5f;
+    --reader-danger-fg: #9b4247;
     --reader-danger-hover-bg: color-mix(in srgb, var(--reader-danger-fg) 9%, var(--reader-surface-bg));
     --reader-danger-hover-fg: var(--reader-danger-fg);
-    --reader-panel-shadow: 0 3px 12px rgb(0 0 0 / 6%);
+    --reader-panel-shadow: 0 3px 10px rgb(0 0 0 / 7%), 0 12px 32px rgb(0 0 0 / 7%);
+    --reader-popover-bg: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 3%, var(--reader-surface-bg));
+    --reader-popover-shadow: 0 1px 3px rgb(0 0 0 / 8%), 0 5px 16px rgb(0 0 0 / 12%);
+    --reader-backdrop: rgb(12 15 18 / 12%);
+    --reader-focus: var(--reader-accent-primary, #2563eb);
     --reader-glass-bg: var(--reader-surface-bg);
     --reader-glass-border: var(--reader-border-subtle);
     --reader-glass-shadow: var(--reader-panel-shadow);
   }
 
   html[data-reader-mode="dark"] {
-    --reader-panel-shadow: 0 3px 12px rgb(0 0 0 / 14%);
+    --reader-panel-shadow: 0 3px 10px rgb(0 0 0 / 20%), 0 12px 32px rgb(0 0 0 / 24%);
+    --reader-popover-shadow: 0 1px 3px rgb(0 0 0 / 18%), 0 5px 16px rgb(0 0 0 / 26%);
+    --reader-backdrop: rgb(0 0 0 / 28%);
     --reader-danger-fg: #d09a9a;
   }
 
@@ -146,7 +151,7 @@
   }
 
   .reader-modal::backdrop {
-    background: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 7%, transparent);
+    background: var(--reader-backdrop);
   }
 
   .reader-modal[open],
@@ -193,12 +198,22 @@
 
   .reader-dock,
   .search-nav,
-  .reader-modal,
-  .reader-context-menu,
-  .reader-text-popover {
+  .reader-modal {
     border-color: var(--reader-glass-border);
     background-color: var(--reader-glass-bg);
     box-shadow: var(--reader-glass-shadow);
+  }
+
+  .reader-context-menu,
+  .reader-text-popover {
+    --popover-border-width: 1px;
+    --popover-item-radius: calc(var(--popover-radius) - var(--popover-border-width) - var(--popover-inset));
+    padding: var(--popover-inset);
+    border: var(--popover-border-width) solid var(--reader-glass-border);
+    border-radius: var(--popover-radius);
+    background-color: var(--reader-popover-bg);
+    box-shadow: var(--reader-popover-shadow);
+    overscroll-behavior: contain;
   }
 
   .reader-dock-toolbar {
@@ -513,15 +528,22 @@
   }
 
   .reader-context-menu {
-    @apply fixed grid min-w-36 gap-0.5 rounded-xl border p-1.5;
+    --popover-radius: 0.875rem;
+    --popover-inset: 0.3125rem;
+    @apply fixed grid gap-0.5 overflow-y-auto;
+    min-width: min(9rem, calc(100dvw - 16px));
+    max-width: calc(100dvw - 16px);
+    max-height: calc(100dvh - 16px);
     inset: auto;
     margin: 0;
     color: var(--reader-chrome-fg, #1f2933);
   }
 
   .reader-context-menu-item {
-    @apply flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium outline-none transition-[background-color,color,transform] duration-150;
-    color: var(--reader-control-fg);
+    @apply flex min-h-8 w-full min-w-0 items-center gap-2 px-2.5 py-1 text-left text-ui leading-4 outline-none transition-colors duration-150 pointer-coarse:min-h-[44px];
+    border-radius: var(--popover-item-radius);
+    overflow-wrap: anywhere;
+    color: var(--reader-control-strong-fg);
   }
 
   .reader-context-menu-item svg,
@@ -533,7 +555,6 @@
   .reader-context-menu-item:focus-visible {
     background-color: var(--reader-control-hover-bg);
     color: var(--reader-control-hover-fg);
-    transform: translateX(1px);
   }
 
   .reader-context-menu-item.is-destructive {
@@ -547,7 +568,10 @@
   }
 
   .reader-text-popover {
-    @apply fixed w-[min(24rem,calc(100vw-1.5rem))] rounded-xl border p-2;
+    --popover-radius: 1.125rem;
+    --popover-inset: 0.5rem;
+    @apply fixed w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto;
+    max-height: calc(100dvh - 16px);
     inset: auto;
     margin: 0;
     color: var(--reader-chrome-fg, #1f2933);
@@ -558,7 +582,7 @@
   }
 
   .reader-text-popover-title {
-    @apply flex min-w-0 items-center gap-1.5 text-caption font-semibold;
+    @apply flex min-w-0 items-center gap-1.5 text-ui leading-4 font-semibold;
     color: var(--reader-control-strong-fg);
   }
 
@@ -595,7 +619,8 @@
   .reader-text-popover-source,
   .reader-text-popover-result,
   .reader-text-popover-message {
-    @apply m-0 max-h-[min(12rem,32vh)] overflow-y-auto rounded-md px-2 py-1.5 text-xs leading-5;
+    @apply m-0 max-h-[min(12rem,32vh)] overflow-y-auto px-2.5 py-1.5 text-ui leading-5;
+    border-radius: var(--popover-item-radius);
     scrollbar-color: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 28%, transparent) transparent;
     scrollbar-width: thin;
     overflow-wrap: anywhere;
@@ -606,15 +631,14 @@
     @apply block w-full resize-none border-0 outline-none;
   }
 
-  textarea.reader-text-popover-source:focus-visible,
-  textarea.reader-text-popover-result:focus-visible {
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--reader-accent-primary, #2563eb) 58%, transparent),
-      0 0 0 2px color-mix(in srgb, var(--reader-accent-primary, #2563eb) 12%, transparent);
+  textarea:is(.reader-text-popover-source, .reader-text-popover-result)::placeholder {
+    color: var(--reader-field-placeholder);
   }
 
   textarea.reader-text-popover-source {
-    min-height: 7rem;
+    field-sizing: content;
+    min-height: 2rem;
+    max-height: min(5rem, 26dvh);
   }
 
   .reader-annotation-input {
@@ -622,7 +646,7 @@
   }
 
   .reader-text-popover-source {
-    background-color: color-mix(in srgb, var(--reader-chrome-fg, #1f2933) 6%, transparent);
+    background-color: var(--reader-field-bg);
     color: var(--reader-control-fg);
   }
 
@@ -703,10 +727,9 @@
   }
 
   .toc-root {
-    --toc-indent: 1.5rem;
-    @apply h-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden;
-    scrollbar-gutter: stable;
-    scrollbar-width: none;
+    @apply h-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable both-edges;
   }
 
   .toc-menu {
@@ -719,12 +742,8 @@
     @apply m-0 w-full p-0;
   }
 
-  .toc-menu :where(li ul) {
-    margin-inline-start: var(--toc-indent);
-  }
-
   .toc-child-list {
-    @apply min-w-0 py-0.5 ps-0;
+    @apply min-w-0 p-0;
   }
 
   .toc-summary {
@@ -736,24 +755,36 @@
   }
 
   .toc-link {
-    @apply flex h-auto min-h-8 w-full cursor-pointer items-center rounded-md bg-transparent px-2.5 py-1 text-left text-ui font-normal leading-5 no-underline outline-none transition-colors duration-150;
+    --toc-indent: min(calc(var(--toc-depth) * 1rem), 30%);
+    @apply relative flex h-auto min-h-8 w-full cursor-pointer items-center rounded-md bg-transparent px-2.5 py-1 text-start text-ui font-normal leading-5 outline-none transition-colors duration-150 pointer-coarse:min-h-[44px];
+    padding-inline-start: calc(var(--toc-indent) + 1.75rem);
     color: var(--reader-control-fg);
   }
+  .toc-disclosure {
+    @apply absolute size-3.5 shrink-0 rtl:rotate-180;
+    inset-inline-start: calc(var(--toc-indent) + 0.5rem);
+  }
+  .toc-details[open] > .toc-summary .toc-disclosure { rotate: 90deg; }
 
   .toc-link:hover,
   .toc-link:focus-visible {
     color: var(--reader-control-hover-fg);
-    background-color: var(--reader-toc-hover-bg);
+    background-color: var(--reader-control-hover-bg);
   }
 
+  .reader-context-menu-item:focus-visible,
+  .reader-text-popover-actions button:focus-visible,
+  textarea:is(.reader-text-popover-source, .reader-text-popover-result):focus-visible,
+  .settings-field :is(input, select, textarea):focus-visible,
   .toc-link:focus-visible {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--reader-accent-primary, #2563eb) 32%, transparent);
+    outline: 1px solid var(--reader-focus);
+    outline-offset: -1px;
   }
 
   .toc-link[aria-current="page"],
   .toc-link[data-selected="true"] {
     @apply font-semibold;
-    color: var(--reader-accent-primary, #2563eb);
+    color: var(--reader-control-strong-fg);
     background: var(--reader-selection-bg);
   }
 
@@ -900,14 +931,11 @@
   .settings-field :is(input, select, textarea):hover { border-color: var(--reader-border-subtle); }
   .settings-field input, .settings-field select { height: 2.25rem; }
   .settings-field textarea { @apply resize-y leading-5; min-height: 6rem; }
-  .settings-field :is(input, select, textarea):not(:focus) { color: var(--reader-field-placeholder); }
   .settings-field input::placeholder, .settings-field textarea::placeholder { color: var(--reader-field-placeholder); }
   .settings-field select { cursor: pointer; }
   .settings-field select option { background: var(--reader-surface-bg); color: var(--reader-control-strong-fg); }
   .settings-field :is(input, select, textarea):focus-visible {
-    border-color: var(--reader-accent-primary);
     background: var(--reader-surface-bg);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--reader-accent-primary) 16%, transparent);
   }
 
   .settings-reset {
@@ -1071,7 +1099,7 @@
 
 .welcome-error {
   margin: 0.75rem 0 0;
-  color: #dc2626;
+  color: var(--reader-danger-fg);
   font-size: 0.75rem;
 }
 
@@ -1166,12 +1194,11 @@
   display: flex;
   flex-direction: column;
   gap: .375rem;
-  min-width: min(15rem, calc(100vw - 1rem));
-  min-height: min(10rem, calc(100vh - 1rem));
-  max-width: calc(100vw - 1rem);
-  max-height: calc(100vh - 1rem);
+  min-width: min(15rem, calc(100dvw - 16px));
+  min-height: min(10rem, calc(100dvh - 16px));
+  max-width: calc(100dvw - 16px);
+  max-height: calc(100dvh - 16px);
   overflow: hidden;
-  padding-bottom: 1rem;
 }
 .reader-editor-popover .reader-text-popover-header { flex-shrink: 0; }
 .reader-editor-popover .reader-text-popover-body { flex: 1; min-height: 0; overflow: auto; }
@@ -1192,8 +1219,8 @@
 .reader-popover-resize-handle::after {
   content: "";
   position: absolute;
-  right: 4px;
-  bottom: 4px;
+  right: 6px;
+  bottom: 6px;
   width: 8px;
   height: 8px;
   background: repeating-linear-gradient(135deg, transparent 0 2px, currentColor 2px 3px);

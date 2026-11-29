@@ -29,4 +29,63 @@ try {
   assert.equal(await page.evaluate(() => window.fixture.locked()), false);
   await show({ x: 100, y: 100 }); await inside();
   console.log('Popover corners, content resize, viewport resize, Escape cleanup and reopen passed');
+  await page.close();
+
+  const surfacePage = await browser.newPage({ viewport: { width: 360, height: 490 }, reducedMotion: 'reduce' });
+  await surfacePage.goto(process.env.EPUB_TEST_URL ?? 'http://127.0.0.1:5173');
+  await surfacePage.evaluate(async () => { window.surfaces = await import('/tests/support/reader-surfaces.tsx'); });
+  let menuFontSize;
+  for (const theme of ['light', 'dark']) {
+    await surfacePage.evaluate(theme => {
+      window.surfaces.applyReaderTheme(theme);
+      window.surfaces.showMenu(innerWidth - 2, innerHeight - 2);
+    }, theme);
+    const menu = surfacePage.getByRole('menu', { name: 'Reading actions' });
+    const first = menu.getByRole('menuitem').first();
+    const last = menu.getByRole('menuitem').last();
+    await menu.waitFor();
+    assert.equal(await first.evaluate(el => document.activeElement === el), true);
+    menuFontSize = await first.evaluate(el => getComputedStyle(el).fontSize);
+    for (const [item, key] of [[first, 'Home'], [last, 'End']]) {
+      await surfacePage.keyboard.press(key);
+      await item.hover();
+      const geometry = await item.evaluate((row, start) => {
+        const menu = row.closest('[role="menu"]'), outer = menu.getBoundingClientRect(), inner = row.getBoundingClientRect();
+        const sides = start ? ['borderTopLeftRadius', 'borderTopRightRadius'] : ['borderBottomLeftRadius', 'borderBottomRightRadius'];
+        return {
+          radiusDelta: sides.map(side => parseFloat(getComputedStyle(menu)[side]) - parseFloat(getComputedStyle(row)[side])),
+          left: inner.left - outer.left, right: outer.right - inner.right,
+          edge: start ? inner.top - outer.top : outer.bottom - inner.bottom, focused: row.matches(':focus'),
+          withinViewport: outer.left >= 7 && outer.top >= 7 && outer.right <= innerWidth - 7 && outer.bottom <= innerHeight - 7,
+        };
+      }, key === 'Home');
+      assert.ok(geometry.focused && geometry.withinViewport);
+      for (const inset of [geometry.right, geometry.edge, ...geometry.radiusDelta]) {
+        assert.ok(Math.abs(inset - geometry.left) < 0.1, JSON.stringify(geometry));
+      }
+    }
+    await surfacePage.keyboard.press('Enter');
+    assert.equal(await surfacePage.locator('.reader-app').getAttribute('data-action'), 'delete');
+    await menu.waitFor({ state: 'hidden' });
+  }
+  await surfacePage.evaluate(() => window.surfaces.showAnnotation(350, 480));
+  const editor = surfacePage.getByRole('dialog', { name: 'Annotation' });
+  const field = editor.getByRole('textbox', { name: 'Annotation' });
+  await field.waitFor();
+  await surfacePage.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Annotation');
+  assert.equal(await field.evaluate(el => getComputedStyle(el).fontSize), menuFontSize);
+  await surfacePage.keyboard.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+
+  await surfacePage.evaluate(() => window.surfaces.showContents());
+  const toc = surfacePage.getByRole('dialog', { name: 'Table of contents' });
+  const current = toc.locator('[aria-current="page"]');
+  await current.waitFor();
+  assert.ok(await current.evaluate(row => {
+    const label = row.firstElementChild.getBoundingClientRect();
+    const frame = row.closest('.toc-root').getBoundingClientRect();
+    return label.width > frame.width / 2 && label.right <= frame.right && label.height > 20;
+  }));
+  assert.equal(await toc.locator('details[open] > summary svg').count(), 10);
+  console.log('Reader menu edges, keyboard selection, note editor and deep contents at narrow width passed');
 } finally { await browser.close(); }

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Copy, MessageSquareMore, Highlighter, Languages, SquarePen, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { usePointPopover } from "./use-point-popover";
@@ -17,6 +18,7 @@ export function ContentContextMenu({ onClose, state }: {
   state: ContentContextMenuDetail | null;
 }) {
   const menu = state?.menu;
+  const root = useRef<HTMLDivElement>(null);
   const popover = usePointPopover({
     gap: 4,
     onDismiss: onClose,
@@ -25,6 +27,10 @@ export function ContentContextMenu({ onClose, state }: {
     y: menu?.y ?? 0,
   });
 
+  useLayoutEffect(() => {
+    if (menu) root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [menu]);
+
   if (!menu) return null;
   const visibleItems = menuItems.filter((item) => menu[item.enabledBy]);
 
@@ -32,8 +38,21 @@ export function ContentContextMenu({ onClose, state }: {
     <div
       className="reader-context-menu"
       popover="manual"
-      ref={popover.setPopover}
+      ref={(element) => {
+        root.current = element;
+        popover.setPopover(element);
+      }}
+      aria-label="Reading actions"
       role="menu"
+      onKeyDown={(event) => {
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+        const index = items.findIndex((item) => item === document.activeElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        event.preventDefault();
+        items[next]?.focus();
+      }}
       style={popover.popoverStyle}
     >
       {visibleItems.map((item) => (
@@ -72,8 +91,8 @@ function ContextMenuItem({
       type="button"
       onClick={() => onSelect(action)}
     >
-      <Icon size={20} aria-hidden="true" />
-      {label}
+      <Icon aria-hidden="true" />
+      <span className="min-w-0">{label}</span>
     </button>
   );
 }
