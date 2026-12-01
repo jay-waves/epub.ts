@@ -157,8 +157,9 @@ Selection takes priority over page gestures. Secondary press with a selection
 opens its context menu without starting a drag; primary selection movement suppresses
 the following click. Only clicks on selectable characters wait for double-click word selection.
 Repeated clicks on empty space in the page-turn zones each request a turn. Repeated navigation keydowns also request one step each.
-Rapid turns finish the previous movement at its target and shorten the next animation
-according to the input interval. After a pause, normal timing resumes. Selection-edge
+Rapid turns accelerate the remaining motion from the current frame and shorten the next
+animation according to the input interval. Unstarted turns more than one input behind
+commit directly to keep a held key from building an animation backlog. After a pause, normal timing resumes. Selection-edge
 following requires active primary selection in the current document. Release,
 cancel, context menu, and blur terminate delayed work.
 

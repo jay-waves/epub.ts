@@ -79,7 +79,7 @@ test("completed animation reports success and lands exactly at its target", asyn
   }
 });
 
-test("a rapid turn completes the active animation and a pause restores normal timing", async () => {
+test("a rapid turn accelerates the active animation over several frames and a pause restores normal timing", async () => {
   const environment = installAnimationEnvironment();
   try {
     const timing = new PageTurnTiming();
@@ -91,8 +91,12 @@ test("a rapid turn completes the active animation and a pause restores normal ti
     environment.flush(70);
     assert.equal(values.at(-1), 20);
     const next = timing.request(80);
-    assert.equal(next(), 40);
+    assert.equal(next(), 68);
     environment.flush(86);
+    assert.ok(values.at(-1)! > 20 && values.at(-1)! < 40);
+    environment.flush(102);
+    assert.ok(values.at(-1)! > 40 && values.at(-1)! < 60);
+    environment.flush(202);
     assert.equal(await result, true);
     assert.equal(values.at(-1), 100);
     assert.equal(timing.request(500)(), 300);

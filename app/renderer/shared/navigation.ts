@@ -186,9 +186,15 @@ export class PageTurnTiming {
     const interval = now - this.#lastRequest;
     this.#lastRequest = now;
     const sequence = ++this.#sequence;
-    const duration = interval <= PAGE_TURN_MS ? Math.max(32, interval / 2) : PAGE_TURN_MS;
-    // A newer request finishes this turn at its target before the next turn starts.
-    return () => sequence === this.#sequence ? duration : 0;
+    const duration = interval <= PAGE_TURN_MS ? Math.max(64, interval * 0.85) : PAGE_TURN_MS;
+    let sampled = false;
+    return () => {
+      const queued = this.#sequence - sequence;
+      // Drain stale, unstarted turns on long key repeats, preserving every target.
+      if (!sampled && queued > 1) return 0;
+      sampled = true;
+      return queued ? Math.min(duration, queued === 1 ? 110 : 64) : duration;
+    };
   }
 }
 
@@ -201,7 +207,8 @@ export function animateNumber(
   signal?: AbortSignal,
 ) {
   return new Promise<boolean>((resolve) => {
-    let startTime: number | undefined;
+    let previousFrame: number | undefined;
+    let fraction = 0;
     let frame: number | undefined;
     let settled = false;
     const finish = (completed: boolean) => {
@@ -218,9 +225,11 @@ export function animateNumber(
         render(endValue);
         return finish(true);
       }
-      startTime ??= now;
+      previousFrame ??= now;
       const ms = typeof duration === "function" ? duration() : duration;
-      const fraction = ms > 0 ? Math.min(1, (now - startTime) / ms) : 1;
+      // Apply the new speed only to this frame, never to distance already traveled.
+      fraction = ms > 0 ? Math.min(1, fraction + (now - previousFrame) / ms) : 1;
+      previousFrame = now;
       render(lerp(startValue, endValue, ease(fraction)));
       if (settled) return;
       if (fraction < 1) frame = requestAnimationFrame(step);
