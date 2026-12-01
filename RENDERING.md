@@ -54,11 +54,11 @@ Native Latin identifiers marked bold use upright New Computer Modern Math at reg
 Equation cells honor explicit left and right alignment; operators use MathML spacing.
 Native display equations use 108% of body size and center in the available line width. They allow horizontal scrolling for wide expressions and reserve vertical space for glyph overhang. Their tables inherit the surrounding
 math style unless the book sets displaystyle. This keeps first-level fractions legible
-while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas use 100% of body size before native fraction and script scaling.
+while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas use 100% of the surrounding text size before native fraction and script scaling.
 In display rows, words in mtext get a quarter-em gap against adjacent operands.
 Explicit spaces and operator spacing take precedence. Script and fraction slots keep
 their original children.
-Native legacy mfenced elements become rows with explicit fences and separators. Round and square fences around simple token rows use text-sized glyphs; fractions, scripts, tables and explicit delimiter sizes retain native stretching. Numbered equation paragraphs place the label beside the vertically centered formula.
+Native legacy mfenced elements become rows with explicit fences and separators. Round and square fences around simple token rows use text-sized glyphs; fractions, scripts, tables and explicit delimiter sizes retain native stretching. Display spacing follows the reader’s paragraph spacing within a bounded range. Numbered equations share a line with a muted, vertically centered label when they fit; a wider equation uses the full line with its label below at the trailing edge.
 The optional MathJax path converts display equations to SVG and preserves their
 fragment IDs. Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed

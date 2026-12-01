@@ -17,6 +17,9 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mo stretchy="false">}</mo><mo>,</mo></mrow></semantics></math>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
   <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
+  <figure><figcaption>Parameter <math xmlns="${math}" id="caption-symbol"><mi>x</mi></math></figcaption></figure>
+  <p class="equation" id="numbered-wide"><span class="label">(12)</span><math xmlns="${math}" display="block">
+    <mi>x</mi><mo>=</mo><mspace width="60em"/><mi>y</mi></math></p>
   <p class="equation" id="cases"><span class="label">(9.47)</span><math xmlns="${math}" display="block"><semantics><mrow>
     <mi>k</mi><mo>=</mo><mfenced id="brace" open="{" close="" separators=""><mrow><mtable>
     ${cell(fraction)}${cell('<mfenced separators=""><mi>x</mi><mo>-</mo><mn>1</mn></mfenced>')}${cell('<mn>1</mn>')}
@@ -83,6 +86,9 @@ try {
         };
         const label = rect(doc.querySelector('#cases > .label'));
         const cases = rect(doc.querySelector('#cases > :is(math,mjx-container)'));
+        const longEquation = doc.getElementById('numbered-wide');
+        const longLabel = rect(longEquation.querySelector('.label'));
+        const longMath = rect(longEquation.querySelector('math, mjx-container'));
         const brace = doc.querySelector('#brace > mo');
         const set = doc.getElementById('vertex-set');
         return {
@@ -98,6 +104,8 @@ try {
           }),
           compactFences: [...doc.querySelectorAll('#nested-fences > mrow:first-child mo[fence]')].map(op => op.getAttribute('stretchy')),
           tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
+          wrappedNumber: longLabel.top >= longMath.bottom - 1 && Math.abs(longLabel.right - rect(longEquation).right) <= 1,
+          captionMatches: size('figcaption') === size('#caption-symbol'),
           aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
           brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
           derivative: [...doc.querySelectorAll('#derivative mi')].map(el => el.textContent),
@@ -153,6 +161,8 @@ try {
         assert.deepEqual([width, height, overflowY], [clientWidth, clientHeight, 'hidden']);
       }
       assert.ok(info.aligned);
+      assert.ok(info.captionMatches);
+      if (!legacy) assert.ok(info.wrappedNumber);
       if (!legacy) {
         const [a, b, c, d] = info.deep;
         assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);

@@ -7,6 +7,7 @@
       --reader-small-font-size: calc(var(--reader-font-size) * 0.78);
       --reader-code-font-size: calc(var(--reader-font-size) * 0.7);
       --reader-math-font-size: calc(var(--reader-font-size) * 0.9);
+      --reader-equation-gap: clamp(0.45em, var(--reader-paragraph-spacing), 0.85em);
       --reader-footnote-font-size: calc(var(--reader-font-size) * 0.82);
       --reader-small-line-height: 1.4;
       --reader-font-serif: var(--reader-config-font-serif);
@@ -88,7 +89,7 @@
     math mtd[columnalign="right" i] { text-align: right; }
     math:not([display="block" i]) {
       display: inline math !important;
-      --reader-math-font-size: var(--reader-font-size);
+      --reader-math-font-size: 1em;
     }
     /* A nested fraction takes one smaller step per level, including through rows. */
     mfrac mfrac:not([displaystyle="true" i]) > :not([scriptlevel], [mathsize]) {
@@ -102,28 +103,36 @@
       display: block math !important;
       inline-size: 100%;
       box-sizing: border-box;
-      margin: 0.85em auto;
-      padding-block: 0.25em;
+      margin: var(--reader-equation-gap) auto;
+      padding-block: 0.42em;
       overflow-x: auto;
       overflow-y: hidden;
     }
     p.equation:has(> .label):has(> :is(math[display="block" i], mjx-container[display="true"])) {
-      display: grid !important;
-      grid-template-columns: minmax(0, 1fr) auto;
+      display: flex !important;
+      flex-wrap: wrap;
       align-items: center;
-      column-gap: 0.6em;
+      column-gap: 0.5em;
+      padding-block: calc(var(--reader-equation-gap) / 2);
       text-indent: 0 !important;
       break-inside: avoid;
     }
     p.equation:has(> .label) > :is(math[display="block" i], mjx-container[display="true"]) {
-      grid-area: 1 / 1;
-      justify-self: center;
+      flex: 1 1 max-content;
+      order: 0;
+      margin-block: 0 !important;
       min-inline-size: 0;
     }
     p.equation:has(> :is(math[display="block" i], mjx-container[display="true"])) > .label {
-      grid-area: 1 / 2;
+      order: 1;
+      flex: none;
+      color: var(--reader-muted-color) !important;
+      -webkit-text-fill-color: var(--reader-muted-color) !important;
+      font-variant-numeric: lining-nums tabular-nums;
       position: static !important;
       margin: 0 !important;
+      margin-inline-start: auto !important;
+      line-height: 1.2 !important;
       white-space: nowrap;
     }
     mjx-container.reader-math {
@@ -149,7 +158,7 @@
       width: fit-content !important;
       max-inline-size: 100% !important;
       max-width: 100% !important;
-      margin-block: 1.15em !important;
+      margin-block: var(--reader-equation-gap) !important;
       margin-inline: auto !important;
       padding-block: 0.06em !important;
       overflow-x: auto !important;
@@ -424,7 +433,7 @@
       max-width: 100% !important;
       inline-size: fit-content !important;
       width: fit-content !important;
-      margin-block: 1.15em !important;
+      margin-block: var(--reader-equation-gap) !important;
       margin-inline: auto !important;
       border-collapse: collapse !important;
       table-layout: auto !important;
