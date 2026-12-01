@@ -119,7 +119,7 @@ try {
           }),
           vectors: [...doc.querySelectorAll('#vectors mi[mathvariant="bold"]')].map(el => {
             const style = doc.defaultView.getComputedStyle(el);
-            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('EB Garamond EPUB')];
+            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('New Computer Modern Math EPUB')];
           }),
           equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
           svg: Boolean(block.querySelector('svg use')),
@@ -157,7 +157,7 @@ try {
         assert.ok(compact < table && nested < numerator && exponent < denominator);
         assert.ok(Math.abs(inline / text - 0.9) < 0.001);
         assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
-        assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '550', 'normal', true]));
+        assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
         assert.equal(info.equalsPositions.length, 2);
         assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
         assert.equal(info.display, 'block math');

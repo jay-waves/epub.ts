@@ -80,8 +80,8 @@
       font-synthesis: weight !important;
     }
     math mi[data-reader-math-bold] {
-      font-family: "EB Garamond EPUB", serif !important;
-      font-weight: 550 !important;
+      font-family: "New Computer Modern Math EPUB", math !important;
+      font-weight: 400 !important;
       font-synthesis: none !important;
     }
     math mtd[columnalign="left" i] { text-align: left; }

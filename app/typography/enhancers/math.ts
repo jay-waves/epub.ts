@@ -238,7 +238,7 @@ export function applyMathSubscriptFont(doc: Document) {
   }
 }
 
-/** The variable vector face takes its weight from CSS on ordinary Latin letters. */
+/** Use ordinary Latin letters to select the regular upright mathematical glyphs. */
 export function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
     if (token.children.length || !/^\s*[A-Za-z𝐀-𝐙𝐚-𝐳]+\s*$/u.test(token.textContent)) continue;
