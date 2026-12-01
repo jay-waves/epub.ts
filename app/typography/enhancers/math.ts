@@ -211,6 +211,21 @@ export function expandNativeMathFences(doc: Document) {
   }
 }
 
+/** Keep nested delimiters at text size when their entire row is ordinary tokens. */
+export function compactMathFences(doc: Document) {
+  for (const row of doc.querySelectorAll("math mrow, math")) {
+    const left = row.firstElementChild;
+    const right = row.lastElementChild;
+    if (left?.localName !== "mo" || right?.localName !== "mo") continue;
+    const pair = left.textContent.trim() + right.textContent.trim();
+    if (pair !== "()" && pair !== "[]") continue;
+    if (row.querySelector(":not(mrow, mi, mn, mo), [minsize], [maxsize], [largeop], [mathsize], [style]")) continue;
+    if ([...row.querySelectorAll("mo")].some(op => !/^[()[\]+−=.,·×/\-]$/u.test(op.textContent.trim()))) continue;
+    left.setAttribute("stretchy", "false");
+    right.setAttribute("stretchy", "false");
+  }
+}
+
 export function applyMathSubscriptFont(doc: Document) {
   // Set the family on the tokens: an EPUB can specify a code font on either
   // the script row or its letters, including via an inline !important rule.

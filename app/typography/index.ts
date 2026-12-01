@@ -1,6 +1,6 @@
 import { loadDocumentFonts } from "./fonts";
 import { getReaderFontFamily } from "./font-family";
-import { applyMathSubscriptFont, applyNativeMathBold, expandNativeMathFences, normalizeFractionRules, normalizeMathTextSpacing, normalizeTextSubscripts, prepareMathRenderer, renderMathDocument } from "./enhancers/math";
+import { applyMathSubscriptFont, applyNativeMathBold, compactMathFences, expandNativeMathFences, normalizeFractionRules, normalizeMathTextSpacing, normalizeTextSubscripts, prepareMathRenderer, renderMathDocument } from "./enhancers/math";
 import { preservePublisherFontScale } from "./enhancers/font-scaling";
 import { prepareImages } from "./enhancers/images";
 import { getEpubType, markReaderSemantics } from "./enhancers/semantics";
@@ -69,6 +69,7 @@ export async function prepareTypography(doc: Document, options: {
   if (hasMath && !options.signal.aborted) {
     normalizeFractionRules(doc);
     expandNativeMathFences(doc);
+    compactMathFences(doc);
     applyNativeMathBold(doc);
     applyMathSubscriptFont(doc);
   }

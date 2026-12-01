@@ -18,6 +18,8 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     ${cell(fraction)}${cell('<mfenced separators=""><mi>x</mi><mo>-</mo><mn>1</mn></mfenced>')}${cell('<mn>1</mn>')}
     </mtable></mrow></mfenced></mrow></semantics></math></p>
   <p><math xmlns="${math}" id="inline-frac">${fraction}</math></p>
+  <math xmlns="${math}" display="block" id="nested-fences"><mfenced><mfenced separators=""><mi>x</mi><mo>+</mo><mi>y</mi></mfenced></mfenced>
+    <mo>+</mo><mfenced id="fraction-fence">${fraction}</mfenced></math>
   <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
     <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
     <mfrac><mtext>total</mtext><mi>n</mi></mfrac></math>
@@ -86,6 +88,8 @@ try {
             const fits = end === 0 && el.localName === 'mjx-container';
             return (reached || fits) && doc.defaultView.getComputedStyle(el).scrollbarWidth === 'thin';
           }),
+          compactFences: [...doc.querySelectorAll('#nested-fences > mrow:first-child mo[fence]')].map(op => op.getAttribute('stretchy')),
+          tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
           aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
           brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
           wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
@@ -140,6 +144,8 @@ try {
         const [a, b, c, d] = info.deep;
         assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);
         assert.deepEqual(info.rules, ['200%', '50%', '0']);
+        assert.deepEqual(info.compactFences, Array(4).fill('false'));
+        assert.equal(info.tallFence, 'true');
         assert.equal(info.brace[0], "{");
         assert.ok(info.brace[1] >= 0.95);
         assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
