@@ -46,9 +46,7 @@ export async function renderMathDocument(
   signal: AbortSignal,
   rendererReady?: Promise<MathJaxSvgRenderer>,
 ) {
-  normalizeTextSubscripts(doc);
   normalizeLatinMathIdentifiers(doc);
-  normalizeMathTextSpacing(doc);
 
   const formulas = doc.querySelectorAll<MathMLElement>('math[display="block" i]');
   if (!formulas.length) return;
@@ -126,29 +124,22 @@ function parseMathContainer(doc: Document, markup: string) {
   return template.content.firstElementChild;
 }
 
-function normalizeMathTextSpacing(doc: Document) {
+export function normalizeMathTextSpacing(doc: Document) {
   for (const text of doc.querySelectorAll('math[display="block" i] mtext')) {
     const value = text.textContent ?? "";
-    if (!value.trim()) continue;
+    if (!text.parentElement?.matches("math, mrow, mtd, msqrt, mstyle, mpadded, mphantom, menclose")) continue;
 
-    if (!/^\s/u.test(value) && needsMathTextSpace(text.previousElementSibling, "before")) {
+    if (/^\p{L}/u.test(value) && needsMathTextSpace(text.previousElementSibling)) {
       text.before(createMathSpace(doc));
     }
-    if (!/\s$/u.test(value) && needsMathTextSpace(text.nextElementSibling, "after")) {
+    if (/\p{L}$/u.test(value) && needsMathTextSpace(text.nextElementSibling)) {
       text.after(createMathSpace(doc));
     }
   }
 }
 
-function needsMathTextSpace(sibling: Element | null, side: "before" | "after") {
-  if (!sibling || sibling.localName === "mspace") return false;
-  if (sibling.localName !== "mo") return true;
-
-  const operator = sibling.textContent?.trim() ?? "";
-  const adjacentPunctuation = side === "before"
-    ? /^[([{（【《“‘]$/u
-    : /^[,.;:!?，。；：！？、)\]}）】》”’]$/u;
-  return !adjacentPunctuation.test(operator);
+function needsMathTextSpace(sibling: Element | null) {
+  return sibling?.matches("mi, mn, mrow, mfrac, msqrt, mroot, msub, msup, msubsup, munder, mover, munderover");
 }
 
 function createMathSpace(doc: Document) {
@@ -157,25 +148,27 @@ function createMathSpace(doc: Document) {
   return space;
 }
 
-function normalizeTextSubscripts(doc: Document) {
-  for (const script of doc.querySelectorAll('math[display="block" i] msub')) {
+/** Some exporters leave the tail of an upright subscript label on the baseline. */
+export function normalizeTextSubscripts(doc: Document) {
+  for (const script of doc.querySelectorAll("math msub")) {
+    // Only siblings in a math row are consecutive tokens. In a fraction or
+    // another script they can be separate operands.
+    if (!script.parentElement?.matches("math, mrow, mtd, msqrt, mstyle, mpadded, mphantom, menclose")) continue;
     const subscript = script.children[1];
     if (!isSingleLetterTextSubscript(subscript)) continue;
 
     const continuation: Element[] = [];
     let sibling = script.nextElementSibling;
-    while (isSingleLetterIdentifier(sibling)) {
+    while (isSingleLetterIdentifier(sibling)
+      && (!sibling.hasAttribute("mathvariant") || sibling.getAttribute("mathvariant") === "normal")) {
       continuation.push(sibling);
       sibling = sibling.nextElementSibling;
     }
     if (!continuation.length) continue;
-
-    const identifier = doc.createElementNS(MATHML_NAMESPACE, "mi");
-    identifier.setAttribute("mathvariant", "normal");
-    identifier.textContent = [subscript, ...continuation]
-      .map((letter) => letter.textContent?.trim() ?? "")
-      .join("");
-    subscript.replaceWith(identifier);
+    // A single inline neighbor can be an implicit product, as in x_i y.
+    if (continuation.length === 1 && !script.closest('math[display="block" i]')) continue;
+    subscript.textContent = [subscript, ...continuation]
+      .map(letter => letter.textContent?.trim() ?? "").join("");
     for (const letter of continuation) letter.remove();
   }
 }

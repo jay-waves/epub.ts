@@ -72,16 +72,26 @@ export function bindPointerInput(
     dispatchStep(pending.region);
   };
   const clickHitsSelectableText = (event: MouseEvent) => {
-    const pointDocument = sourceDocument as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node } | null;
-      caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    };
-    const range = pointDocument.caretRangeFromPoint?.(event.clientX, event.clientY);
-    const node = range?.startContainer
-      ?? pointDocument.caretPositionFromPoint?.(event.clientX, event.clientY)?.offsetNode;
-    if (!node || node.nodeType !== 3 || !node.textContent?.trim()) return false;
-    const parent = node.parentElement;
-    return Boolean(parent && sourceDocument.defaultView?.getComputedStyle(parent).userSelect !== "none");
+    const { clientX: x, clientY: y } = event;
+    const caret = sourceDocument.caretPositionFromPoint?.(x, y);
+    const fallback = caret ? null : sourceDocument.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode ?? fallback?.startContainer;
+    const offset = caret?.offset ?? fallback?.startOffset;
+    if (node?.nodeType !== Node.TEXT_NODE || offset === undefined || !node.parentElement) return false;
+    if (sourceDocument.defaultView?.getComputedStyle(node.parentElement).userSelect === "none") return false;
+
+    // The nearest caret can be at the end of a line even far into the margin.
+    const text = node as Text;
+    const range = sourceDocument.createRange();
+    for (const start of [offset - 1, offset]) {
+      if (!text.data.charAt(start).trim()) continue;
+      range.setStart(text, start);
+      range.setEnd(text, start + 1);
+      for (const rect of range.getClientRects()) {
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) return true;
+      }
+    }
+    return false;
   };
   const queueMouseClick = (event: MouseEvent, region: "left" | "right") => {
     if (pendingMouseClick) turnPendingMouseClick();
@@ -128,9 +138,17 @@ export function bindPointerInput(
     clearLongPress(current);
     return consumeReaderPointerClaim(current.claimEvent);
   };
+  const mouseTurnRegion = (click: MouseEvent) => {
+    if (click.button !== 0 || click.ctrlKey || click.metaKey || click.altKey || click.shiftKey
+      || !eventBelongsToReader(click) || resolveReaderPointerIntent(click.target) !== "content"
+      || getView()?.renderer?.mode === "scrolled") return;
+    const region = tapRegion(click.clientX, click.clientY);
+    if (region === "left" || region === "right") return region;
+  };
   const handleMouseClick = (event: Event) => {
     const click = event as MouseEvent;
-    if (click.button !== 0 || click.ctrlKey || click.metaKey || click.altKey || click.shiftKey) return;
+    const region = mouseTurnRegion(click);
+    if (!region) return;
     if (suppressMouseClickTimer !== undefined) {
       clearClickSuppression();
       clearPendingMouseClick();
@@ -140,21 +158,17 @@ export function bindPointerInput(
       clearPendingMouseClick();
       return;
     }
-    if (!eventBelongsToReader(click) || resolveReaderPointerIntent(click.target) !== "content") return;
     if ("pointerType" in click && (click as PointerEvent).pointerType !== "mouse") return;
-    const region = tapRegion(click.clientX, click.clientY);
-    if (getView()?.renderer?.mode === "scrolled" || (region !== "left" && region !== "right")) return;
 
-    // The second click of a double-click arrives with detail=2. Cancel the
-    // queued single-click before the browser creates the text selection.
-    if (click.detail > 1) {
+    const hitsText = clickHitsSelectableText(click);
+    if (hitsText && click.detail > 1) {
       clearPendingMouseClick();
       return;
     }
     const selection = sourceDocument.defaultView?.getSelection();
     if (selection && !selection.isCollapsed) return;
-    if (!clickHitsSelectableText(click)) {
-      clearPendingMouseClick();
+    if (!hitsText) {
+      if (pendingMouseClick) turnPendingMouseClick();
       consumeReaderEvent(click, "stop");
       dispatchStep(region);
       return;
@@ -162,10 +176,14 @@ export function bindPointerInput(
     queueMouseClick(click, region);
   };
 
-  const handleSecondaryMouseDown = (event: MouseEvent) => {
+  const handleMouseDown = (event: MouseEvent) => {
     if (event.button === 2) {
       clearPendingMouseClick();
       suppressNextMouseClick(500);
+    } else if (event.detail > 1 && canTurnPage() && mouseTurnRegion(event)
+      && !clickHitsSelectableText(event) && sourceDocument.getSelection()?.isCollapsed) {
+      // A double press in a margin can otherwise select the nearest word.
+      event.preventDefault();
     }
   };
   const handleSecondaryContextMenu = () => {
@@ -261,7 +279,7 @@ export function bindPointerInput(
 
   const capture = { capture: true, signal: events.signal };
   target.addEventListener("click", handleMouseClick, capture);
-  target.addEventListener("mousedown", handleSecondaryMouseDown as EventListener, capture);
+  target.addEventListener("mousedown", handleMouseDown as EventListener, capture);
   target.addEventListener("contextmenu", handleSecondaryContextMenu, capture);
   target.addEventListener("pointerdown", handlePointerDown as EventListener, capture);
   targetWindow.addEventListener("blur", () => {

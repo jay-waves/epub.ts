@@ -4,6 +4,8 @@ import {
     anchorForPosition,
     anchorRange,
     animateNumber,
+    PAGE_TURN_MS,
+    PageTurnTiming,
     createReadingPosition,
     easeOutQuad,
     fractionAnchor,
@@ -53,6 +55,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     #container!: HTMLElement
     #track!: HTMLElement
     #spine!: ReflowableSpine
+    #turnTiming = new PageTurnTiming()
     #navigation = new NavigationTransaction(() => this.#scheduleRender())
     #vertical = false
     #rtl = false
@@ -314,7 +317,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     #restoreViewport(offset: number) {
         this.#scrolledViewport.scrollTo(this.scrollProp, offset)
     }
-    async #scrollTo(offset: number, reason: RelocationReason, smooth = false,
+    async #scrollTo(offset: number, reason: RelocationReason, timing?: () => number,
         preferred?: Partial<ReadingPosition> & Pick<ReadingPosition, 'index'>) {
         if (this.#destroyed) return false
         const element = this.#container
@@ -348,14 +351,15 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
         }
 
         if (!moved) return commit()
-        if ((reason === 'snap' || smooth) && this.hasAttribute('animated')
+        const duration = timing?.() ?? (reason === 'snap' ? PAGE_TURN_MS : 0)
+        if (duration > 0 && this.hasAttribute('animated')
             && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.#motion?.abort()
             const motion = new AbortController()
             this.#motion = motion
             try {
                 const completed = await animateNumber(
-                    element[scrollProp], offset, 300, easeOutQuad,
+                    element[scrollProp], offset, timing ?? duration, easeOutQuad,
                     x => this.#scrolledViewport.scrollTo(scrollProp, x),
                     motion.signal,
                 )
@@ -382,7 +386,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
         }
         if (isFractionAnchor(anchor)) {
             const offset = this.#entryOffset(entry) + anchor.fraction * entry.view.extent - this.#margin
-            return this.#scrollTo(Math.max(0, offset), reason, false, { ...preferred, fraction: anchor.fraction })
+            return this.#scrollTo(Math.max(0, offset), reason, undefined, { ...preferred, fraction: anchor.fraction })
         }
 
         const rect = getAnchorRect(uncollapseRange(anchor))
@@ -392,7 +396,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
         preferred.range = anchorRange(anchor)
         preferred.fraction ??= (target.offset + this.#margin - this.#entryOffset(entry)) / entry.view.extent
         return this.#scrollTo(reason !== 'anchor' && target.visible ? this.start : target.offset,
-            reason, false, preferred)
+            reason, undefined, preferred)
     }
     #navigationState() {
         return {
@@ -458,10 +462,11 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     }
     async #turnPage(dir: -1 | 1, distance?: number) {
         if (!this.#spine.currentView) return
+        const timing = this.#turnTiming.request()
         return this.#enqueueNavigation(async () => {
             const action = planScrolledNavigation(this.#navigationState(), dir, distance)
             if (action.kind === 'scroll') {
-                await this.#scrollTo(action.offset, 'scroll', true)
+                await this.#scrollTo(action.offset, 'scroll', timing)
             } else if (action.kind === 'cross-window') {
                 await this.#crossCacheWindow(dir)
             }

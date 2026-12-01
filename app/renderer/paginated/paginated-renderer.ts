@@ -4,6 +4,8 @@ import {
     anchorForPosition,
     anchorRange,
     animateNumber,
+    PAGE_TURN_MS,
+    PageTurnTiming,
     createReadingPosition,
     easeOutQuad,
     fractionAnchor,
@@ -71,6 +73,7 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
     #container!: HTMLElement
     #track!: HTMLElement
     #spine!: ReflowableSpine
+    #turnTiming = new PageTurnTiming()
     #navigation = new NavigationTransaction(() => this.#scheduleRender())
     #vertical = false
     #rtl = false
@@ -475,7 +478,7 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         this.#container[this.scrollProp] = physicalOffset
         if (this.#scrollBounds) this.#scrollBounds[0] = physicalOffset
     }
-    async #scrollTo(offset: number, reason: RelocationReason | null, smooth = false,
+    async #scrollTo(offset: number, reason: RelocationReason | null, timing?: () => number,
         preferred?: PreferredPosition) {
         if (this.#destroyed) return false
         const element = this.#container
@@ -508,14 +511,15 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         }
 
         if (element[scrollProp] === offset) return commit()
-        if ((reason === 'snap' || smooth) && this.hasAttribute('animated')
+        const duration = timing?.() ?? (reason === 'snap' ? PAGE_TURN_MS : 0)
+        if (duration > 0 && this.hasAttribute('animated')
             && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.#motion?.abort()
             const motion = new AbortController()
             this.#motion = motion
             try {
                 const completed = await animateNumber(
-                    element[scrollProp], offset, 300, easeOutQuad,
+                    element[scrollProp], offset, timing ?? duration, easeOutQuad,
                     x => element[scrollProp] = x,
                     motion.signal,
                 )
@@ -527,9 +531,9 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         element[scrollProp] = offset
         return commit()
     }
-    async #scrollToTurn(turn: number, reason: RelocationReason | null, smooth = false) {
+    async #scrollToTurn(turn: number, reason: RelocationReason | null, timing?: () => number) {
         const logicalOffset = this.#pageOrigin + this.turnSize * turn
-        return this.#scrollTo(this.#toPhysicalOffset(logicalOffset), reason, smooth)
+        return this.#scrollTo(this.#toPhysicalOffset(logicalOffset), reason, timing)
     }
     async #scrollToAnchor(anchor: RenderedAnchor, reason: RelocationReason | null = 'anchor',
         entry = this.#spine.entryForView()) {
@@ -555,12 +559,12 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
 
         if ((reason === 'navigation' || reason === 'selection' || reason === 'scroll')
             && target >= this.start && target < this.end)
-            return this.#scrollTo(this.#container[this.scrollProp], reason, false, preferred)
+            return this.#scrollTo(this.#container[this.scrollProp], reason, undefined, preferred)
 
         const offset = getPaginatedAnchorOffset(this.#entryOffset(entry), localOffset,
             entry.view.columnStep, this.viewSize, this.size)
         this.#pageOrigin = ((offset % this.turnSize) + this.turnSize) % this.turnSize
-        return this.#scrollTo(this.#toPhysicalOffset(offset), reason, false, preferred)
+        return this.#scrollTo(this.#toPhysicalOffset(offset), reason, undefined, preferred)
     }
     #navigationState() {
         const atBookEnd = this.#spine.nextOutsideWindow(1) == null
@@ -629,7 +633,8 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
             select: false,
         }, revision, reason)
     }
-    async #moveTurns(turn: number, delta: number, reason: 'page' | 'snap', revision: number) {
+    async #moveTurns(turn: number, delta: number, reason: 'page' | 'snap', revision: number,
+        timing?: () => number) {
         if (!delta) {
             await this.#scrollToTurn(turn, reason)
             return
@@ -644,7 +649,7 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
                 return
             }
             if (action.kind === 'turn') {
-                await this.#scrollToTurn(action.turn, reason, true)
+                await this.#scrollToTurn(action.turn, reason, timing)
                 return
             }
             // Leave the visible window intact while the destination is loading.
@@ -656,8 +661,9 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
     }
     async #turnPage(dir: -1 | 1, turns = 1) {
         if (!this.#spine.currentView) return
+        const timing = this.#turnTiming.request()
         return this.#enqueueNavigation(revision =>
-            this.#moveTurns(this.turn, dir * Math.max(1, turns), 'page', revision))
+            this.#moveTurns(this.turn, dir * Math.max(1, turns), 'page', revision, timing))
     }
     prev() {
         return this.#turnPage(-1)

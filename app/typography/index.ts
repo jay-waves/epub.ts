@@ -1,6 +1,6 @@
 import { loadDocumentFonts } from "./fonts";
 import { getReaderFontFamily } from "./font-family";
-import { prepareMathRenderer, renderMathDocument } from "./enhancers/math";
+import { normalizeMathTextSpacing, normalizeTextSubscripts, prepareMathRenderer, renderMathDocument } from "./enhancers/math";
 import { preservePublisherFontScale } from "./enhancers/font-scaling";
 import { prepareImages } from "./enhancers/images";
 import { getEpubType, markReaderSemantics } from "./enhancers/semantics";
@@ -28,7 +28,12 @@ export async function prepareTypography(doc: Document, options: {
 
   if (!options.reflowable || !doc.body) return;
 
-  const queries = doc.querySelector("math")
+  const hasMath = Boolean(doc.querySelector("math"));
+  if (hasMath) {
+    normalizeTextSubscripts(doc);
+    normalizeMathTextSpacing(doc);
+  }
+  const queries = hasMath
     ? [...options.fontQueries, '1em "STIX Two Math EPUB"']
     : options.fontQueries;
   const fontsReady = loadDocumentFonts(doc, queries);

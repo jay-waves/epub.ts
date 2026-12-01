@@ -43,8 +43,20 @@ Typography derives direction from the document language, using book metadata as 
 fallback. Fixed documents retain their publisher layout. Reflowable preparation
 starts font loading, conditionally loads highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
-Native MathML retains the publication’s expression tree and uses the bundled STIX
-Two Math font. Chapters with math request the font before initial measurement.
+Both math paths repair split word subscripts in rendered math rows: after an
+explicitly upright single-letter subscript, adjacent single-letter identifiers
+extend the label up to an operator, space, group, or differently styled token.
+Inline math requires at least two continuation letters to preserve ambiguous
+products such as `x_i y`. Native MathML uses the bundled STIX Two Math font. Chapters with math request the font before initial measurement.
+Native identifiers marked bold use upright STIX letters with synthesized weight.
+Equation cells honor explicit left and right alignment; operators use MathML spacing.
+Native display equations use 108% of body size. Their tables inherit the surrounding
+math style unless the book sets displaystyle. This keeps first-level fractions legible
+while nested fractions and scripts retain the font’s size hierarchy. Inline formulas
+with a top-level fraction use body size before the font scales their operands.
+In display rows, words in mtext get a quarter-em gap against adjacent operands.
+Explicit spaces and operator spacing take precedence. Script and fraction slots keep
+their original children.
 The optional MathJax path converts display equations to SVG and preserves their
 fragment IDs. Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed
@@ -141,7 +153,10 @@ during loading, decoding, and the opening transition.
 
 Selection takes priority over page gestures. Secondary press with a selection
 opens its context menu without starting a drag; primary selection movement suppresses
-the following click. Double-click cancels a pending single-click turn. Selection-edge
+the following click. Only clicks on selectable characters wait for double-click word selection.
+Repeated clicks on empty space in the page-turn zones each request a turn. Repeated navigation keydowns also request one step each.
+Rapid turns finish the previous movement at its target and shorten the next animation
+according to the input interval. After a pause, normal timing resumes. Selection-edge
 following requires active primary selection in the current document. Release,
 cancel, context menu, and blur terminate delayed work.
 

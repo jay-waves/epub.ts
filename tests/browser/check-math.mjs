@@ -4,9 +4,30 @@ import { ZipFile } from 'yazl';
 
 const zip = new ZipFile();
 const math = 'http://www.w3.org/1998/Math/MathML';
+const labels = ['cool', 'surface', 'warm', 'highlight'];
+const splitLabel = word => `<msub><mi mathvariant="bold">c</mi><mi mathvariant="normal">${word[0]}</mi></msub>`
+  + [...word.slice(1)].map(letter => `<mi>${letter}</mi>`).join('');
+const labelRows = labels.map(word => `<mtr><mtd><mrow>${splitLabel(word)}<mo>,</mo><mi>z</mi></mrow></mtd></mtr>`).join('');
+const fraction = '<mfrac><mi>x</mi><mi>y</mi></mfrac>';
+const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
 const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
-  <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>`;
+  <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
+  <p><math xmlns="${math}" id="inline-frac">${fraction}</math></p>
+  <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
+    <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
+    <mfrac><mtext>total</mtext><mi>n</mi></mfrac></math>
+  <math xmlns="${math}" display="block" id="sizes"><mi>x</mi><mo>=</mo>
+    <mtable>${cell(fraction)}</mtable><mo>+</mo>
+    <mtable displaystyle="false">${cell(fraction)}</mtable><mo>+</mo>
+    <mfrac>${fraction}<msup><mi>y</mi><mn>2</mn></msup></mfrac>
+  </math>
+  <math xmlns="${math}" display="block" id="vectors"><mtable>
+    <mtr><mtd columnalign="right"><mi mathvariant="bold">l</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">m</mi><mo>·</mo><mi mathvariant="bold">v</mi></mtd></mtr>
+    <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
+  </mtable></math>
+  <math xmlns="${math}" display="block" id="labels"><mtable>${labelRows}
+  <mtr><mtd><mrow><msub><mi>r</mi><mi>i</mi></msub><mi>n</mi></mrow></mtd></mtr></mtable></math>`;
 for (const [name, contents] of Object.entries({
   'mimetype': 'application/epub+zip',
   'META-INF/container.xml': '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
@@ -39,11 +60,37 @@ try {
         const inline = doc.querySelector('p math');
         const frac = block.querySelector('mfrac');
         const rect = el => el.getBoundingClientRect();
+        const size = selector => {
+          const el = doc.querySelector(selector);
+          return el && parseFloat(doc.defaultView.getComputedStyle(el).fontSize);
+        };
         return {
+          wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
+          conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
+            [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
+             rect(el.nextElementSibling.nextElementSibling).left - rect(el).right]),
+          sizes: {
+            text: size('p'), inline: size('p math mi'), inlineFraction: size('#inline-frac mi'),
+            variable: size('#sizes > mi'), numerator: size('#equation mfrac > mi'),
+            denominator: size('#equation mfrac > mi:last-child'), table: size('#sizes mtable mi'),
+            compact: size('#sizes [displaystyle="false"] mi'), nested: size('#sizes > mfrac mfrac mi'),
+            exponent: size('#sizes msup mn'),
+          },
           fontLoaded: [...doc.fonts].some(f => f.family.includes('STIX Two Math EPUB') && f.status === 'loaded'),
           font: doc.defaultView.getComputedStyle(inline).fontFamily,
           inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
           preserved: inline.querySelector('msub + mi')?.textContent === 'y',
+          subscripts: [...doc.querySelectorAll('#labels msub, #labels [data-mml-node="msub"]')].map(script => {
+            if (script.localName === 'msub') return script.children[1].textContent;
+            const identifier = [...script.querySelectorAll('[data-mml-node="mi"]')].at(-1);
+            return [...identifier.querySelectorAll('use')].map(use =>
+              String.fromCodePoint(parseInt(use.getAttribute('data-c'), 16))).join('');
+          }),
+          vectors: [...doc.querySelectorAll('#vectors mi[mathvariant="bold"]')].map(el => {
+            const style = doc.defaultView.getComputedStyle(el);
+            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle];
+          }),
+          equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
           svg: Boolean(block.querySelector('svg use')),
           display: doc.defaultView.getComputedStyle(block).display,
           size: parseFloat(doc.defaultView.getComputedStyle(block).fontSize),
@@ -57,8 +104,21 @@ try {
       assert.ok(info.fontLoaded && info.font.includes('STIX Two Math EPUB'));
       assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
       assert.equal(info.preserved, true);
+      assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
       if (!legacy) {
+        assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
+        assert.equal(info.conditionGaps.length, 2);
+        assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));
+        const { text, inline, inlineFraction, variable, numerator, denominator, table, compact, nested, exponent } = info.sizes;
+        assert.ok(Math.abs(variable / text - 1.08) < 0.001);
+        assert.deepEqual([numerator, denominator, table], [variable, variable, variable]);
+        assert.ok(compact < table && nested < numerator && exponent < denominator);
+        assert.ok(Math.abs(inline / text - 0.9) < 0.001);
+        assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
+        assert.deepEqual(info.vectors, ['l', 'm', 'v'].map(letter => [letter, 'none', '700', 'normal']));
+        assert.equal(info.equalsPositions.length, 2);
+        assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
         assert.equal(info.display, 'block math');
         assert.ok(info.fractionStacked);
         await page.locator('button[aria-label="Increase font size"]').evaluate(b => b.click());

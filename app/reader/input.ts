@@ -283,7 +283,8 @@ export function createViewerInput(options: ViewerInputOptions) {
     }
     if (!command) return;
     consumeReaderEvent(event);
-    if (!event.repeat) options.dispatchCommand(command);
+    if (event.repeat && (command === "open-search" || command === "open-toc")) return;
+    options.dispatchCommand(command);
   };
 
   const pointerOptions = {

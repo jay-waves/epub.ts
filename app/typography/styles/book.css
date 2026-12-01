@@ -73,13 +73,26 @@
       text-indent: 0 !important;
       break-inside: avoid !important;
     }
+    math mi[mathvariant="bold" i] {
+      text-transform: none !important;
+      font-style: normal !important;
+      font-weight: bold !important;
+      font-synthesis: weight !important;
+    }
+    math mtd[columnalign="left" i] { text-align: left; }
+    math mtd[columnalign="right" i] { text-align: right; }
     math:not([display="block" i]) {
       display: inline math !important;
     }
-    math[display="block" i] {
+    math:not([display="block" i]):has(> mfrac, > mrow > mfrac) {
       --reader-math-font-size: var(--reader-font-size);
+    }
+    math[display="block" i] mtable:not([displaystyle]) {
+      math-style: inherit;
+    }
+    math[display="block" i] {
+      --reader-math-font-size: calc(var(--reader-font-size) * 1.08);
       display: block math !important;
-      math-style: normal;
       inline-size: fit-content;
       max-inline-size: 100%;
       margin: 0.85em auto;

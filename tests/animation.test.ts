@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { animateNumber } from "../app/renderer/shared/navigation.ts";
+import { animateNumber, PageTurnTiming } from "../app/renderer/shared/navigation.ts";
 import { ScrollCoordinator } from "../app/renderer/scrolled/scroll-coordinator.ts";
 
 type FrameCallback = (time: number) => void;
@@ -74,6 +74,28 @@ test("completed animation reports success and lands exactly at its target", asyn
     assert.equal(await result, true);
     assert.equal(values.at(-1), 100);
     assert.equal(environment.pending(), 0);
+  } finally {
+    environment.restore();
+  }
+});
+
+test("a rapid turn completes the active animation and a pause restores normal timing", async () => {
+  const environment = installAnimationEnvironment();
+  try {
+    const timing = new PageTurnTiming();
+    const first = timing.request(0);
+    const values: number[] = [];
+    const result = animateNumber(0, 100, first, value => value, value => values.push(value));
+    assert.equal(first(), 300);
+    environment.flush(10);
+    environment.flush(70);
+    assert.equal(values.at(-1), 20);
+    const next = timing.request(80);
+    assert.equal(next(), 40);
+    environment.flush(86);
+    assert.equal(await result, true);
+    assert.equal(values.at(-1), 100);
+    assert.equal(timing.request(500)(), 300);
   } finally {
     environment.restore();
   }

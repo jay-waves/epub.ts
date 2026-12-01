@@ -176,10 +176,26 @@ const lerp = (start: number, end: number, fraction: number) =>
 export const easeOutQuad = (fraction: number) =>
   1 - (1 - fraction) * (1 - fraction);
 
+export const PAGE_TURN_MS = 300;
+
+export class PageTurnTiming {
+  #lastRequest = -Infinity;
+  #sequence = 0;
+
+  request(now = performance.now()) {
+    const interval = now - this.#lastRequest;
+    this.#lastRequest = now;
+    const sequence = ++this.#sequence;
+    const duration = interval <= PAGE_TURN_MS ? Math.max(32, interval / 2) : PAGE_TURN_MS;
+    // A newer request finishes this turn at its target before the next turn starts.
+    return () => sequence === this.#sequence ? duration : 0;
+  }
+}
+
 export function animateNumber(
   startValue: number,
   endValue: number,
-  duration: number,
+  duration: number | (() => number),
   ease: (fraction: number) => number,
   render: (value: number) => void,
   signal?: AbortSignal,
@@ -203,7 +219,8 @@ export function animateNumber(
         return finish(true);
       }
       startTime ??= now;
-      const fraction = Math.min(1, (now - startTime) / duration);
+      const ms = typeof duration === "function" ? duration() : duration;
+      const fraction = ms > 0 ? Math.min(1, (now - startTime) / ms) : 1;
       render(lerp(startValue, endValue, ease(fraction)));
       if (settled) return;
       if (fraction < 1) frame = requestAnimationFrame(step);
