@@ -238,14 +238,12 @@ export function applyMathSubscriptFont(doc: Document) {
   }
 }
 
-/** Select the font's upright mathematical bold Latin glyphs in native MathML. */
+/** The variable vector face takes its weight from CSS on ordinary Latin letters. */
 export function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
-    if (token.children.length || !/^\s*[A-Za-z]+\s*$/u.test(token.textContent)) continue;
-    token.textContent = token.textContent.replace(/[A-Za-z]/g, letter => {
-      const code = letter.charCodeAt(0);
-      return String.fromCodePoint(code >= 97 ? 0x1D41A + code - 97 : 0x1D400 + code - 65);
-    });
+    if (token.children.length || !/^\s*[A-Za-z𝐀-𝐙𝐚-𝐳]+\s*$/u.test(token.textContent)) continue;
+    const letters = token.textContent.normalize("NFKC");
+    if (letters !== token.textContent) token.textContent = letters;
     token.setAttribute("data-reader-math-bold", "");
   }
 }

@@ -34,7 +34,7 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mfrac>${fraction}<msup><mi>y</mi><mn>2</mn></msup></mfrac>
   </math>
   <math xmlns="${math}" display="block" id="vectors"><mtable>
-    <mtr><mtd columnalign="right"><mi mathvariant="bold">l</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">m</mi><mo>·</mo><mi mathvariant="bold">n</mi></mtd></mtr>
+    <mtr><mtd columnalign="right"><mi mathvariant="bold">𝐭</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">N</mi><mo>·</mo><mi mathvariant="bold">l</mi></mtd></mtr>
     <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
   </mtable></math>
   <math xmlns="${math}" display="block" id="labels"><mtable>${labelRows}
@@ -119,7 +119,7 @@ try {
           }),
           vectors: [...doc.querySelectorAll('#vectors mi[mathvariant="bold"]')].map(el => {
             const style = doc.defaultView.getComputedStyle(el);
-            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle];
+            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('EB Garamond EPUB')];
           }),
           equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
           svg: Boolean(block.querySelector('svg use')),
@@ -157,7 +157,7 @@ try {
         assert.ok(compact < table && nested < numerator && exponent < denominator);
         assert.ok(Math.abs(inline / text - 0.9) < 0.001);
         assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
-        assert.deepEqual(info.vectors, ['𝐥', '𝐦', '𝐧'].map(letter => [letter, 'none', '400', 'normal']));
+        assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '550', 'normal', true]));
         assert.equal(info.equalsPositions.length, 2);
         assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
         assert.equal(info.display, 'block math');

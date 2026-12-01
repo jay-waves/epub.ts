@@ -80,7 +80,8 @@
       font-synthesis: weight !important;
     }
     math mi[data-reader-math-bold] {
-      font-weight: normal !important;
+      font-family: "EB Garamond EPUB", serif !important;
+      font-weight: 550 !important;
       font-synthesis: none !important;
     }
     math mtd[columnalign="left" i] { text-align: left; }
