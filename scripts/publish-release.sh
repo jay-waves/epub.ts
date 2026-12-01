@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Called by the tag workflow after every platform has built successfully.
+# Called by the tag workflow with the platforms that completed verification.
 version=$(node -p "require('./package.json').version")
 [[ "${GITHUB_REF_NAME:?}" == "v$version" ||
    ( ( "$GITHUB_REF_NAME" == "v$version-"* || "$GITHUB_REF_NAME" == "v$version."* ) && "$GITHUB_REF_NAME" =~ [-.][0-9A-Za-z]+([.-][0-9A-Za-z]+)*$ ) ]]
@@ -43,12 +43,20 @@ if git show-ref --verify --quiet "refs/tags/$rolling_tag"; then
   fi
 fi
 
-assets=(
-  "release/installers/epub-ts-${version}-x86_64-unknown-linux-gnu.deb"
-  "release/installers/epub-ts-${version}-x86_64-unknown-linux-gnu.rpm"
-  "release/installers/epub-ts-${version}-x86_64-pc-windows.exe"
-  "release/installers/epub-ts-${version}-aarch64-apple-darwin.dmg"
-)
+assets=()
+suffixes=()
+platforms=${RELEASE_PLATFORMS-linux windows macos}
+for platform in $platforms; do
+  case "$platform" in
+    linux) suffixes+=(x86_64-unknown-linux-gnu.deb x86_64-unknown-linux-gnu.rpm) ;;
+    windows) suffixes+=(x86_64-pc-windows.exe) ;;
+    macos) suffixes+=(aarch64-apple-darwin.dmg) ;;
+    *) echo "Unknown release platform: $platform" >&2; exit 1 ;;
+  esac
+done
+for suffix in "${suffixes[@]}"; do
+  assets+=("release/installers/epub-ts-${version}-$suffix")
+done
 for path in "${assets[@]}"; do
   [[ -s "$path" ]] || { echo "Missing or empty installer: $path" >&2; exit 1; }
 done
@@ -61,7 +69,8 @@ Latest build for EPUB.ts version series $series.
 Version: **$GITHUB_REF_NAME**
 Source: [$source_commit](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME)
 
-Packages: Windows x64, Debian x64, Fedora x64, macOS Apple Silicon.
+Installer platforms for this build: ${platforms:-none}.
+Other attached installers, if any, are from earlier builds; see their filenames.
 Native packages are unsigned; the macOS package is not notarized.
 NOTES
 
@@ -73,19 +82,18 @@ if [[ -z "$release_id" ]]; then
     --title "EPUB.ts $GITHUB_REF_NAME" --notes-file "$notes"
 fi
 
-# Upload the complete new set before removing the previous version's attachments.
-gh release upload "$rolling_tag" "${assets[@]}" --clobber
-asset_names=$(gh release view "$rolling_tag" --json assets --jq '.assets[].name')
-while IFS= read -r name; do
-  [[ -n "$name" ]] || continue
-  keep=false
-  for path in "${assets[@]}"; do
-    [[ "$name" != "${path##*/}" ]] || keep=true
-  done
-  if [[ "$keep" == false ]]; then
-    gh release delete-asset "$rolling_tag" "$name" --yes
-  fi
-done <<< "$asset_names"
+# Only retire older versions of the installers replaced in this run.
+if (( ${#assets[@]} )); then
+  gh release upload "$rolling_tag" "${assets[@]}" --clobber
+  asset_names=$(gh release view "$rolling_tag" --json assets --jq '.assets[].name')
+  while IFS= read -r name; do
+    for suffix in "${suffixes[@]}"; do
+      if [[ "$name" == epub-ts-*-"$suffix" && "$name" != "epub-ts-${version}-$suffix" ]]; then
+        gh release delete-asset "$rolling_tag" "$name" --yes
+      fi
+    done
+  done <<< "$asset_names"
+fi
 
 # Older release series must not replace Latest or the current web version.
 deploy_pages=true

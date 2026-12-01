@@ -12,11 +12,6 @@ on:
 permissions:
   contents: read
 
-# Serialize publishing and Pages deployments; never interrupt an active release.
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   web:
     runs-on: ubuntu-24.04
@@ -48,6 +43,7 @@ jobs:
           retention-days: 1
 
   packages:
+    name: package-${{ matrix.platform }}
     needs: web
     strategy:
       fail-fast: false
@@ -155,23 +151,43 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [web, packages, package-windows, verify-windows]
+    needs: web
     runs-on: ubuntu-24.04
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
-    outputs:
-      published: ${{ steps.publish.outputs.published }}
-      deploy_pages: ${{ steps.publish.outputs.deploy_pages }}
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
+      - uses: actions/setup-node@v6
         with:
-          pattern: packages-*
-          path: release/installers
-          merge-multiple: true
+          node-version: '24'
+      - name: Wait for platform runners and verification
+        id: platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/wait-release-platforms.mjs
       - uses: actions/download-artifact@v8
+        if: contains(fromJSON(steps.platforms.outputs.ready), 'linux')
+        with:
+          name: packages-linux
+          path: release/installers
+      - uses: actions/download-artifact@v8
+        if: contains(fromJSON(steps.platforms.outputs.ready), 'macos')
+        with:
+          name: packages-macos-arm64
+          path: release/installers
+      - uses: actions/download-artifact@v8
+        if: contains(fromJSON(steps.platforms.outputs.ready), 'windows')
         with:
           name: windows-installer
           path: release/installers
@@ -179,19 +195,11 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-release.sh
-
-  pages:
-    needs: publish
-    if: needs.publish.outputs.published == 'true' && needs.publish.outputs.deploy_pages == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
+          RELEASE_PLATFORMS: ${{ join(fromJSON(steps.platforms.outputs.ready), ' ') }}
+        run: |
+          git fetch --force origin 'refs/tags/v*-latest:refs/tags/v*-latest'
+          bash scripts/publish-release.sh
       - name: Deploy web viewer
         id: deployment
+        if: steps.publish.outputs.deploy_pages == 'true'
         uses: actions/deploy-pages@v5

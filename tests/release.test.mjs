@@ -1,3 +1,4 @@
+import { platformState } from '../scripts/wait-release-platforms.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -39,7 +40,7 @@ function fixture(t, version = '1.0.0') {
 printf '%s\\n' "$*" >> "$CALLS"
 if [[ "$FAIL_UPLOAD" == 1 && "$1 $2" == 'release upload' ]]; then exit 1; fi
 if [[ "$FAIL_API" == 1 && "$1" == api ]]; then exit 1; fi
-if [[ "$1 $2" == 'release view' ]]; then echo old-installer.exe; fi
+if [[ "$1 $2" == 'release view' ]]; then echo epub-ts-0.8.0-x86_64-pc-windows.exe; echo epub-ts-0.8.0-aarch64-apple-darwin.dmg; fi
 `, { mode: 0o755 });
   const calls = join(dir, 'calls');
   const output = join(dir, 'output');
@@ -171,3 +172,36 @@ for (const extra of [{ GITHUB_REF_NAME: 'v0.9.9-beta.1' }, { GITHUB_REF_NAME: 'v
     for (const tag of retired) assert.ok(remoteTags.includes(`refs/tags/${tag}`), tag);
   });
 }
+
+test('runner deadline counts only time waiting for each platform prerequisite', () => {
+  const at = minutes => new Date(minutes * 60_000).toISOString();
+  const jobs = new Map([['web', { completed_at: at(0) }]]);
+  const chain = ['build', 'verify'];
+  assert.equal(platformState(jobs, chain, 1), 'waiting');
+  assert.equal(platformState(jobs, chain, Date.parse(at(3))), 'expired');
+  jobs.set('build', { status: 'in_progress', started_at: at(1), runner_id: 1 });
+  assert.equal(platformState(jobs, chain, Date.parse(at(10))), 'waiting');
+  Object.assign(jobs.get('build'), { status: 'completed', conclusion: 'success', completed_at: at(11) });
+  jobs.set('verify', { status: 'queued', started_at: at(11) });
+  assert.equal(platformState(jobs, chain, Date.parse(at(13))), 'waiting');
+  assert.equal(platformState(jobs, chain, Date.parse(at(14))), 'expired');
+  jobs.set('verify', { runner_id: 2, started_at: at(15), status: 'in_progress' });
+  assert.equal(platformState(jobs, chain, Date.parse(at(15))), 'expired');
+  Object.assign(jobs.get('verify'), { started_at: at(12), status: 'completed', conclusion: 'failure' });
+  assert.throws(() => platformState(jobs, chain, Date.parse(at(15))), /verify: failure/);
+  jobs.get('verify').conclusion = 'success';
+  assert.equal(platformState(jobs, chain, Date.parse(at(15))), 'ready');
+});
+
+test('partial and web-only publication preserve installers for excluded platforms', t => {
+  for (const platforms of ['windows', '']) {
+    const f = fixture(t);
+    const result = f.run({ RELEASE_PLATFORMS: platforms });
+    assert.equal(result.status, 0, result.stderr);
+    const calls = readFileSync(f.calls, 'utf8');
+    assert.doesNotMatch(calls, /delete-asset[^\n]*darwin/);
+    if (platforms) assert.match(calls, /delete-asset[^\n]*windows/);
+    else assert.doesNotMatch(calls, /release upload|delete-asset/);
+    assert.match(readFileSync(f.output, 'utf8'), /deploy_pages=true/);
+  }
+});

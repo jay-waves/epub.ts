@@ -77,6 +77,11 @@
 - The script atomically pushes branch and tag. CI builds the web reader once,
   packages Linux, Windows, and macOS, verifies Windows install/upgrade/uninstall
   and macOS login registration, then publishes through `scripts/publish-release.sh`.
+  Each native packaging or Windows verification job has three minutes to acquire
+  a runner once its prerequisite succeeds. Tag publication polls every five seconds,
+  waits for jobs that started on time, and excludes platforms that exceeded their
+  queue limit. A build or verification failure on an admitted platform blocks release.
+  A queued job may still execute later, but its output is excluded from that publication.
   Browser checks stay local. Manual workflow runs build and verify without publishing.
 - Linux CI downloads pinned nFPM binaries and verifies the archive SHA-256;
   update the version and digest together in `.github/workflows/release.yml`.
@@ -87,6 +92,6 @@
   Release jobs need contents write permission. Rolling tags use `v0.MINOR-latest`
   for 0.x and `vMAJOR-latest` for 1.x+. Permanent version tags remain unchanged.
   Do not enable immutable Releases or protect rolling tags against workflow writes.
-- Uploads precede old-asset removal; rerun interrupted jobs to finish updates.
+- Uploads replace only previous installers for the same platform. Skipped platforms retain their versioned attachments; rerun interrupted jobs to finish updates.
   Older versions cannot replace newer releases; divergent histories are rejected.
   Only the highest series updates Latest and deploys Pages.
