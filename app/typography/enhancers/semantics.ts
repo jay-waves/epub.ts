@@ -61,7 +61,7 @@ function classifyElement(element: Element) {
   }
   if (roles.size) element.setAttribute("data-reader-role", Array.from(roles).join(" "));
 
-  if (tagName === "img" || tagName === "video" || (tagName === "svg" && !element.closest("mjx-container"))) {
+  if (tagName === "img" || tagName === "video" || tagName === "svg") {
     markMediaBlock(element);
   }
 }

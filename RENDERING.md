@@ -43,7 +43,7 @@ Typography derives direction from the document language, using book metadata as 
 fallback. Fixed documents retain their publisher layout. Reflowable preparation
 starts font loading, conditionally loads highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
-Both math paths repair split word subscripts in rendered math rows: after an
+Native MathML repairs split word subscripts in rendered math rows: after an
 explicitly upright single-letter subscript, adjacent single-letter identifiers
 extend the label up to an operator, space, group, or differently styled token.
 Inline math requires at least two continuation letters to preserve ambiguous
@@ -63,8 +63,7 @@ In display rows, words in mtext get a quarter-em gap against adjacent operands.
 Explicit spaces and operator spacing take precedence. Script and fraction slots keep
 their original children.
 Native legacy mfenced elements become rows with explicit fences and separators. Round and square fences around simple token rows use text-sized glyphs; fractions, scripts, tables and explicit delimiter sizes retain native stretching. Display spacing follows the reader’s paragraph spacing within a bounded range. Numbered equations share a line with a muted, vertically centered label when they fit; a wider equation uses the full line with its label below at the trailing edge.
-The optional MathJax path converts display equations to SVG and preserves their
-fragment IDs. Each frame runs preparation once. Math and code enhancement can
+Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed
 highlighting leaves original content intact. The image preparation pass marks zoom
 targets before Reader binds a document-level click handler. Fonts and
@@ -206,7 +205,6 @@ cache. Rendered text is assumed stable after enhancement, not live editable text
 | SpineBuffer | Preload two viewports in either direction, retain three; at most 16 loads per direction per reconciliation. These are window heuristics, not a hard iframe or memory cap. |
 | Mounted/staged frames | DOM, styles, fonts, layout, decoded images, decorations, and browser compositor allocations are outside the Blob budget. Large chapters remain large layout units. |
 | Search | Up to 200 cached rendered matches per document per query, plus source scanning and results. |
-| Math SVG cache | Book-scoped LRU, at most 1,500 entries or 12 MiB estimated UTF-16 key/markup storage; glyph DOM and browser allocations are additional. |
 | Saving | Browser saves copy compressed entries and write a fresh annotation entry. Before overwriting the source file, the reader switches to the generated Blob and drains reads of the original snapshot. ZIP output and temporary buffers can coexist with reading resources. |
 
 Frame removal emits `section-unload`, destroys its view, removes DOM, and releases
@@ -214,7 +212,7 @@ section resources. ReaderView aborts the document lifetime on unload, releasing
 input and interaction listeners. Clearing the spine disposes staged and committed
 frames and invalidates pending loads. Reader disposal aborts navigation and
 destroys the view and book. App teardown also removes interactions, listeners, and
-decorations and clears the math cache around book changes.
+decorations around book changes.
 
 The pipeline uses browser DOM layout, not a PDF raster/WASM-to-canvas pipeline.
 Do not infer zero-copy behavior or total memory bounds from Blob accounting or

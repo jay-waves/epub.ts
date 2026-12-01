@@ -23,7 +23,6 @@ import { getBookKey } from "../epub/metadata";
 import { createAnnotations } from "./context-menu/annotation";
 import { annotationRepository } from "./context-menu/annotation-repository";
 import {
-  clearMathCache,
   prepareTypography,
 } from "../typography";
 import { closeContentOverlays, disposeContent } from "./image-zoom";
@@ -362,7 +361,6 @@ async function resetBookState(document: PlatformDocument) {
   annotationState.reset();
   await closeContentOverlays();
   await reader?.dispose();
-  await clearMathCache();
   session.storage = null;
   session.document = document;
   session.tocItem = null;
@@ -401,12 +399,10 @@ async function applyReaderSettings(settings: Partial<ReaderSettings> | undefined
 
 async function mountView() {
   const view = await createView();
-  const mathRenderer = new URLSearchParams(window.location.search).get("math") === "mathjax" ? "mathjax" : "native";
   view.enhanceRenderedDocument = (doc, _index, signal, mode) =>
     prepareTypography(doc, {
       fontQueries: getReaderFontQueries(readerSettings.fontSize),
       language: view.book?.metadata?.language,
-      mathRenderer,
       paginated: mode === "paginated",
       reflowable: mode !== "fixed",
       signal,
@@ -761,7 +757,6 @@ async function disposeViewer() {
   runtime.search = null;
   await disposeContent();
   await reader?.dispose();
-  await clearMathCache();
   session.document = null;
 }
 

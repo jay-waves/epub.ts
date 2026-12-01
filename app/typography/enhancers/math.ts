@@ -1,129 +1,5 @@
-import {
-  cacheMathSvg,
-  clearBookMathSvgCache,
-  getCachedMathSvg,
-} from "./math-svg-cache";
-
-type MathJaxSvgModule = typeof import("./mathjax-svg");
-type MathJaxSvgRenderer = ReturnType<MathJaxSvgModule["createMathJaxSvgRenderer"]>;
-
-type RenderedFormula = {
-  formula: MathMLElement;
-  container: Element;
-};
-
 const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
 const MATH_TEXT_SPACING = "0.25em";
-let mathRendererReady: Promise<MathJaxSvgRenderer> | null = null;
-let pendingMathRender = Promise.resolve();
-
-export async function clearMathCache() {
-  clearBookMathSvgCache();
-  const rendererReady = mathRendererReady;
-  if (!rendererReady) return;
-
-  await enqueueMathRender(async () => {
-    const renderer = await rendererReady;
-    renderer.reset();
-    clearBookMathSvgCache();
-  }).catch(() => undefined);
-}
-
-export function prepareMathRenderer() {
-  if (mathRendererReady) return mathRendererReady;
-
-  const pending = import("./mathjax-svg")
-    .then((mathJax) => mathJax.createMathJaxSvgRenderer());
-  mathRendererReady = pending;
-  void pending.catch(() => {
-    if (mathRendererReady === pending) mathRendererReady = null;
-  });
-  return pending;
-}
-
-export async function renderMathDocument(
-  doc: Document,
-  signal: AbortSignal,
-  rendererReady?: Promise<MathJaxSvgRenderer>,
-) {
-  normalizeLatinMathIdentifiers(doc);
-
-  const formulas = doc.querySelectorAll<MathMLElement>('math[display="block" i]');
-  if (!formulas.length) return;
-
-  let renderer: MathJaxSvgRenderer;
-  try {
-    renderer = await (rendererReady ?? prepareMathRenderer());
-  } catch (error) {
-    console.warn("Failed to load MathJax; keeping native MathML.", error);
-    return;
-  }
-  if (signal.aborted) return;
-
-  await enqueueMathRender(() => renderMathFormulas(doc, formulas, renderer, signal));
-}
-
-function enqueueMathRender(render: () => Promise<void>) {
-  const result = pendingMathRender.then(render);
-  pendingMathRender = result.then(() => undefined, () => undefined);
-  return result;
-}
-
-async function renderMathFormulas(
-  doc: Document,
-  formulas: NodeListOf<MathMLElement>,
-  renderer: MathJaxSvgRenderer,
-  signal: AbortSignal,
-) {
-  const rendered: RenderedFormula[] = [];
-  for (const formula of formulas) {
-    if (!formula.isConnected || signal.aborted) return;
-
-    try {
-      const style = doc.defaultView?.getComputedStyle(formula);
-      const em = Number.parseFloat(style?.fontSize ?? "") || 16;
-      const containerWidth = formula.parentElement?.clientWidth
-        || doc.documentElement.clientWidth
-        || 80 * em;
-      const source = new XMLSerializer().serializeToString(formula);
-      const options = {
-        containerWidth,
-        em,
-        ex: em / 2,
-        family: style?.fontFamily ?? "",
-      };
-      const cacheKey = JSON.stringify([source, options]);
-      const cached = getCachedMathSvg(cacheKey);
-      const container = cached
-        ? parseMathContainer(doc, cached)
-        : await renderer.render(source, options);
-      if (!cached && container) cacheMathSvg(cacheKey, container.outerHTML);
-      if (!formula.isConnected || signal.aborted) return;
-      if (!container || container.localName !== "mjx-container") continue;
-      renderer.mount(doc, container);
-      rendered.push({ formula, container });
-    } catch (error) {
-      console.warn("Failed to render a MathML expression; keeping the native formula.", error);
-    }
-  }
-
-  if (signal.aborted) return;
-
-  for (const { formula, container: sourceContainer } of rendered) {
-    if (!formula.isConnected) continue;
-
-    const container = doc.importNode(sourceContainer, true);
-    decorateMathContainer(container, formula);
-    formula.replaceWith(container);
-  }
-}
-
-function parseMathContainer(doc: Document, markup: string) {
-  const template = doc.createElement("template");
-  template.innerHTML = markup;
-  return template.content.firstElementChild;
-}
-
 export function normalizeMathTextSpacing(doc: Document) {
   for (const text of doc.querySelectorAll('math[display="block" i] mtext')) {
     const value = text.textContent ?? "";
@@ -260,29 +136,6 @@ export function applyNativeMathBold(doc: Document) {
   }
 }
 
-function normalizeLatinMathIdentifiers(doc: Document) {
-  for (const identifier of doc.querySelectorAll('math[display="block" i] mi')) {
-    const text = identifier.textContent?.trim() ?? "";
-    if (!/^[A-Za-z]+$/u.test(text)) continue;
-
-    const variant = identifier.getAttribute("mathvariant")?.toLowerCase() ?? "";
-    if (!["", "normal", "italic", "bold", "bold-italic"].includes(variant)) continue;
-
-    identifier.setAttribute("data-reader-math-latin", "true");
-    identifier.setAttribute("mathvariant", "normal");
-    const italic = variant === "italic" || variant === "bold-italic" || (!variant && text.length === 1);
-    identifier.setAttribute("data-reader-math-style", italic ? "italic" : "normal");
-    if (variant === "bold" || variant === "bold-italic") {
-      identifier.setAttribute("data-reader-math-weight", "semibold");
-    }
-  }
-
-  for (const token of doc.querySelectorAll('math[display="block" i] :is(mtext, mo)')) {
-    const text = token.textContent?.trim() ?? "";
-    if (/^[A-Za-z]{2,}$/u.test(text)) token.setAttribute("data-reader-math-text", "true");
-  }
-}
-
 function isSingleLetterTextSubscript(element: Element | undefined): element is Element {
   return element?.localName === "mi"
     && element.getAttribute("mathvariant") === "normal"
@@ -295,15 +148,4 @@ function isSingleLetterIdentifier(element: Element | null): element is Element {
 
 function isSingleLetter(value: string | null) {
   return /^\p{L}$/u.test(value?.trim() ?? "");
-}
-
-function decorateMathContainer(container: Element, formula: MathMLElement) {
-  container.classList.add("reader-math");
-  if (formula.id) container.id = formula.id;
-  const altText = formula.getAttribute("alttext")?.trim();
-  if (!altText) return;
-
-  container.setAttribute("aria-label", altText);
-  container.setAttribute("role", "math");
-  container.querySelector("svg")?.setAttribute("aria-hidden", "true");
 }

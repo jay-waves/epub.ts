@@ -8,7 +8,7 @@ function element(size: number, mono = "", parent?: ReturnType<typeof element>, m
     size, styles, parentElement: parent,
     fontFamily: mono === "publisher" ? "monospace" : "serif",
     style: { setProperty: (name: string, value: string, priority: string) => styles.set(name, [value, priority]) },
-    closest: (selector: string) => (selector === "math, mjx-container" ? math : mono && selector.includes(mono))
+    closest: (selector: string) => (selector === "math" ? math : mono && selector.includes(mono))
       ? node : parent?.closest(selector) ?? null,
   };
   return node;

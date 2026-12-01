@@ -108,7 +108,7 @@
       overflow-x: auto;
       overflow-y: hidden;
     }
-    p.equation:has(> .label):has(> :is(math[display="block" i], mjx-container[display="true"])) {
+    p.equation:has(> .label):has(> math[display="block" i]) {
       display: flex !important;
       flex-wrap: wrap;
       align-items: center;
@@ -117,13 +117,13 @@
       text-indent: 0 !important;
       break-inside: avoid;
     }
-    p.equation:has(> .label) > :is(math[display="block" i], mjx-container[display="true"]) {
+    p.equation:has(> .label) > math[display="block" i] {
       flex: 1 1 max-content;
       order: 0;
       margin-block: 0 !important;
       min-inline-size: 0;
     }
-    p.equation:has(> :is(math[display="block" i], mjx-container[display="true"])) > .label {
+    p.equation:has(> math[display="block" i]) > .label {
       order: 1;
       flex: none;
       color: var(--reader-muted-color) !important;
@@ -135,66 +135,17 @@
       line-height: 1.2 !important;
       white-space: nowrap;
     }
-    mjx-container.reader-math {
-      font-size: var(--reader-math-font-size) !important;
-      max-inline-size: none !important;
-      margin: 0 0.06em !important;
-      padding: 0 !important;
-      border: 0 !important;
-      background: transparent !important;
-      color: var(--reader-fg-color) !important;
-      filter: none !important;
-      font-size-adjust: none !important;
-      letter-spacing: normal !important;
-      line-height: 1 !important;
-      text-indent: 0 !important;
-      text-transform: none !important;
-      word-spacing: normal !important;
-      break-inside: avoid !important;
-    }
-    mjx-container.reader-math[display="true"] {
-      display: block !important;
-      inline-size: fit-content !important;
-      width: fit-content !important;
-      max-inline-size: 100% !important;
-      max-width: 100% !important;
-      margin-block: var(--reader-equation-gap) !important;
-      margin-inline: auto !important;
-      padding-block: 0.06em !important;
-      overflow-x: auto !important;
-      overflow-y: hidden !important;
-      text-align: center !important;
-      white-space: nowrap !important;
-    }
-    :is(pre, math[display="block" i], mjx-container.reader-math[display="true"],
+    :is(pre, math[display="block" i],
         div:has(> pre), figure:has(> pre)) {
       --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 42%, transparent);
       scrollbar-width: thin;
       scrollbar-color: var(--reader-content-scroll-thumb) transparent;
     }
     @media (hover: hover) {
-      :is(pre, math[display="block" i], mjx-container.reader-math[display="true"],
+      :is(pre, math[display="block" i],
           div:has(> pre), figure:has(> pre)):hover {
         --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 65%, transparent);
       }
-    }
-    mjx-container.reader-math > svg {
-      display: inline-block !important;
-      min-inline-size: 1px !important;
-      min-block-size: 1px !important;
-      max-inline-size: none !important;
-      max-width: none !important;
-      overflow: visible !important;
-      filter: none !important;
-      color: inherit !important;
-    }
-    mjx-container.reader-math > svg a {
-      fill: var(--reader-link-color) !important;
-      stroke: var(--reader-link-color) !important;
-    }
-    mjx-container.reader-math [data-mml-node="merror"] > g {
-      fill: #c2413b !important;
-      stroke: #c2413b !important;
     }
     :is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) {
       font-size: var(--reader-font-size) !important;
@@ -403,7 +354,7 @@
       margin-block: var(--reader-media-spacing) !important;
       text-align: center !important;
     }
-    :is(img, svg:not(mjx-container svg), video) {
+    :is(img, svg, video) {
       max-inline-size: 100% !important;
       max-width: 100% !important;
       block-size: auto !important;

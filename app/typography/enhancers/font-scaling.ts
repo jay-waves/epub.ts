@@ -36,7 +36,7 @@ export function preservePublisherFontScale(doc: Document) {
     measurements.push({ element: doc.body, size: bodySize });
 
     for (const element of doc.body.querySelectorAll<HTMLElement>("*")) {
-      const math = element.closest("math, mjx-container");
+      const math = element.closest("math");
       if (math) {
         if (math === element) mathRoots.push(element);
         continue;
@@ -51,7 +51,7 @@ export function preservePublisherFontScale(doc: Document) {
     for (const style of readerStyles) style.disabled = false;
   }
 
-  // MathML script levels and MathJax glyph geometry own descendant sizes.
+  // MathML script levels control descendant sizes.
   for (const math of mathRoots) math.style.setProperty("font-size", "var(--reader-math-font-size)", "important");
   for (const { element, size, monospace } of measurements) {
     if (monospace || element.closest(MONO_SELECTOR)) {

@@ -89,158 +89,146 @@ for await (const chunk of zip.outputStream) chunks.push(chunk);
 const file = { buffer: Buffer.concat(chunks), name: 'math.epub', mimeType: 'application/epub+zip' };
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
-  for (const legacy of [false, true]) {
-    const page = await browser.newPage({ viewport: { width: 520, height: 700 } });
-    const url = new URL(process.env.EPUB_TEST_URL ?? 'http://localhost:5173');
-    if (legacy) url.searchParams.set('math', 'mathjax');
-    const requests = [];
-    page.on('request', req => requests.push(req.url()));
-    await page.goto(url.href);
-    await page.locator('input[type=file]').setInputFiles(file);
-    async function inspect(mode) {
-      await page.waitForFunction(mode => {
-        const view = document.querySelector('epub-view');
-        return view?.renderMode === mode && view.renderer?.getContents()[0]?.doc.getElementById('equation')
-          && !document.querySelector('.reader-frame--pending');
-      }, mode);
-      return page.evaluate(() => {
-        const doc = document.querySelector('epub-view').renderer.getContents()[0].doc;
-        const block = doc.getElementById('equation');
-        const inline = doc.querySelector('p math');
-        const frac = block.querySelector('mfrac');
-        const rect = el => el.getBoundingClientRect();
-        const size = selector => {
-          const el = doc.querySelector(selector);
-          return el && parseFloat(doc.defaultView.getComputedStyle(el).fontSize);
-        };
-        const label = rect(doc.querySelector('#cases > .label'));
-        const cases = rect(doc.querySelector('#cases > :is(math,mjx-container)'));
-        const longEquation = doc.getElementById('numbered-wide');
-        const longLabel = rect(longEquation.querySelector('.label'));
-        const longMath = rect(longEquation.querySelector('math, mjx-container'));
-        const brace = doc.querySelector('#brace > mo');
-        const set = doc.getElementById('vertex-set');
-        return {
-          operatorGaps: [...doc.querySelectorAll('mo[data-mu]')].map(op => {
-            const mu = parseFloat(doc.defaultView.getComputedStyle(op).fontSize) / 18;
-            const { left, right } = rect(op);
-            return {
-              expression: op.parentElement.textContent.trim(),
-              actual: [(left - rect(op.previousElementSibling).right) / mu, (rect(op.nextElementSibling).left - right) / mu],
-              expected: op.getAttribute('data-mu').split(' ').map(Number),
-            };
-          }),
-          setBox: [set.scrollWidth, set.clientWidth, set.scrollHeight, set.clientHeight, doc.defaultView.getComputedStyle(set).overflowY],
-          scrollEnds: ['wide', 'code-scroll'].map(id => {
-            const el = doc.getElementById(id);
-            const end = el.scrollWidth - el.clientWidth;
-            el.scrollLeft = end;
-            const reached = end > 0 && Math.abs(el.scrollLeft - end) <= 1;
-            el.scrollLeft = 0;
-            const fits = end === 0 && el.localName === 'mjx-container';
-            return (reached || fits) && doc.defaultView.getComputedStyle(el).scrollbarWidth === 'thin';
-          }),
-          compactFences: [...doc.querySelectorAll('#nested-fences > mrow:first-child mo[fence]')].map(op => op.getAttribute('stretchy')),
-          tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
-          wrappedNumber: longLabel.top >= longMath.bottom - 1 && Math.abs(longLabel.right - rect(longEquation).right) <= 1,
-          captionMatches: size('figcaption') === size('#caption-symbol'),
-          aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
-          brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
-          derivative: [...doc.querySelectorAll('#derivative mi')].map(el => el.textContent),
-          wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
-          conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
-            [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
-             rect(el.nextElementSibling.nextElementSibling).left - rect(el).right]),
-          deep: [...doc.querySelectorAll('#deep mi')].map(el => parseFloat(doc.defaultView.getComputedStyle(el).fontSize)),
-          rules: [...doc.querySelectorAll('#deep mfrac')].map(el => el.getAttribute('linethickness')),
-          sizes: {
-            text: size('p'), inline: size('p math mi'), inlineFraction: size('#inline-frac mi'),
-            variable: size('#sizes > mi'), numerator: size('#equation mfrac > mi'),
-            denominator: size('#equation mfrac > mi:last-child'), table: size('#sizes mtable mi'),
-            compact: size('#sizes [displaystyle="false"] mi'), nested: size('#sizes > mfrac mfrac mi'),
-            exponent: size('#sizes msup mn'),
-          },
-          fontLoaded: [...doc.fonts].some(f => f.family.includes('New Computer Modern Math EPUB') && f.status === 'loaded'),
-          font: doc.defaultView.getComputedStyle(inline).fontFamily,
-          subFonts: [...doc.querySelectorAll('p math msub > mi:nth-child(2), #labels msub > mi:nth-child(2)')]
-            .map(el => doc.defaultView.getComputedStyle(el).fontFamily),
-          inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
-          preserved: inline.querySelector('msub + mi')?.textContent === 'y',
-          subscripts: [...doc.querySelectorAll('#labels msub, #labels [data-mml-node="msub"]')].map(script => {
-            if (script.localName === 'msub') return script.children[1].textContent;
-            const identifier = [...script.querySelectorAll('[data-mml-node="mi"]')].at(-1);
-            return [...identifier.querySelectorAll('use')].map(use =>
-              String.fromCodePoint(parseInt(use.getAttribute('data-c'), 16))).join('');
-          }),
-          vectors: [...doc.querySelectorAll('#vectors mi[mathvariant="bold"]')].map(el => {
-            const style = doc.defaultView.getComputedStyle(el);
-            return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('New Computer Modern Math EPUB')];
-          }),
-          equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
-          svg: Boolean(block.querySelector('svg use')),
-          display: doc.defaultView.getComputedStyle(block).display,
-          size: parseFloat(doc.defaultView.getComputedStyle(block).fontSize),
-          fractionStacked: frac && rect(frac.firstElementChild).bottom <= rect(frac.lastElementChild).top,
-        };
-      });
-    }
-    for (const mode of ['paginated', 'scrolled']) {
-      if (mode === 'scrolled') await page.locator('button[aria-label="Switch to Scrolling"]').evaluate(b => b.click());
-      const info = await inspect(mode);
-      assert.ok(info.fontLoaded && info.font.includes('New Computer Modern Math EPUB'));
-      assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
-      assert.equal(info.preserved, true);
-      assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
-      assert.deepEqual(info.subscripts, [...labels, 'i']);
-      assert.equal(info.svg, legacy);
-      assert.equal(info.operatorGaps.length, legacy ? 1 : (body.match(/data-mu=/g) ?? []).length);
-      for (const { expression, actual, expected } of info.operatorGaps) {
-        assert.ok(actual.every((space, i) => Math.abs(space - expected[i]) < 0.3),
-          `${expression} gaps in mu: expected ${expected}, got ${actual}`);
-      }
-      assert.deepEqual(info.scrollEnds, [true, true]);
-      if (!legacy) {
-        const [width, clientWidth, height, clientHeight, overflowY] = info.setBox;
-        assert.deepEqual([width, height, overflowY], [clientWidth, clientHeight, 'hidden']);
-      }
-      assert.ok(info.aligned);
-      assert.ok(info.captionMatches);
-      if (!legacy) assert.ok(info.wrappedNumber);
-      if (!legacy) {
-        const [a, b, c, d] = info.deep;
-        assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);
-        assert.deepEqual(info.rules, ['200%', '50%', '0']);
-        assert.deepEqual(info.compactFences, Array(4).fill('false'));
-        assert.equal(info.tallFence, 'true');
-        assert.equal(info.brace[0], "{");
-        assert.ok(info.brace[1] >= 0.95);
-        assert.deepEqual(info.derivative, ['d', '𝑑𝑡', 'sin', 't']);
-        assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
-        assert.equal(info.conditionGaps.length, 2);
-        assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));
-        const { text, inline, inlineFraction, variable, numerator, denominator, table, compact, nested, exponent } = info.sizes;
-        assert.ok(Math.abs(variable / text - 1.08) < 0.001);
-        assert.deepEqual([numerator, denominator, table], [variable, variable, variable]);
-        assert.ok(compact < table && nested < numerator && exponent < denominator);
-        assert.equal(inline, text);
-        assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
-        assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
-        assert.equal(info.equalsPositions.length, 2);
-        assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
-        assert.equal(info.display, 'block math');
-        assert.ok(info.fractionStacked);
-        await page.locator('button[aria-label="Increase font size"]').evaluate(b => b.click());
-        await page.waitForFunction(size => {
-          const doc = document.querySelector('epub-view').renderer.getContents()[0].doc;
-          return parseFloat(doc.defaultView.getComputedStyle(doc.getElementById('equation')).fontSize) > size
-            && !document.querySelector('.reader-frame--pending');
-        }, info.size);
-      }
-    }
-    assert.equal(requests.some(url => url.includes('/mathjax-svg')), legacy);
-    await page.close();
+  const page = await browser.newPage({ viewport: { width: 520, height: 700 } });
+  const url = new URL(process.env.EPUB_TEST_URL ?? 'http://localhost:5173');
+  await page.goto(url.href);
+  await page.locator('input[type=file]').setInputFiles(file);
+  async function inspect(mode) {
+    await page.waitForFunction(mode => {
+      const view = document.querySelector('epub-view');
+      return view?.renderMode === mode && view.renderer?.getContents()[0]?.doc.getElementById('equation')
+        && !document.querySelector('.reader-frame--pending');
+    }, mode);
+    return page.evaluate(() => {
+      const doc = document.querySelector('epub-view').renderer.getContents()[0].doc;
+      const block = doc.getElementById('equation');
+      const inline = doc.querySelector('p math');
+      const frac = block.querySelector('mfrac');
+      const rect = el => el.getBoundingClientRect();
+      const size = selector => {
+        const el = doc.querySelector(selector);
+        return el && parseFloat(doc.defaultView.getComputedStyle(el).fontSize);
+      };
+      const label = rect(doc.querySelector('#cases > .label'));
+      const cases = rect(doc.querySelector('#cases > math'));
+      const longEquation = doc.getElementById('numbered-wide');
+      const longLabel = rect(longEquation.querySelector('.label'));
+      const longMath = rect(longEquation.querySelector('math'));
+      const brace = doc.querySelector('#brace > mo');
+      const set = doc.getElementById('vertex-set');
+      return {
+        operatorGaps: [...doc.querySelectorAll('mo[data-mu]')].map(op => {
+          const mu = parseFloat(doc.defaultView.getComputedStyle(op).fontSize) / 18;
+          const { left, right } = rect(op);
+          return {
+            expression: op.parentElement.textContent.trim(),
+            actual: [(left - rect(op.previousElementSibling).right) / mu, (rect(op.nextElementSibling).left - right) / mu],
+            expected: op.getAttribute('data-mu').split(' ').map(Number),
+          };
+        }),
+        setBox: [set.scrollWidth, set.clientWidth, set.scrollHeight, set.clientHeight, doc.defaultView.getComputedStyle(set).overflowY],
+        scrollEnds: ['wide', 'code-scroll'].map(id => {
+          const el = doc.getElementById(id);
+          const end = el.scrollWidth - el.clientWidth;
+          el.scrollLeft = end;
+          const reached = end > 0 && Math.abs(el.scrollLeft - end) <= 1;
+          el.scrollLeft = 0;
+          return reached && doc.defaultView.getComputedStyle(el).scrollbarWidth === 'thin';
+        }),
+        compactFences: [...doc.querySelectorAll('#nested-fences > mrow:first-child mo[fence]')].map(op => op.getAttribute('stretchy')),
+        tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
+        wrappedNumber: longLabel.top >= longMath.bottom - 1 && Math.abs(longLabel.right - rect(longEquation).right) <= 1,
+        captionMatches: size('figcaption') === size('#caption-symbol'),
+        aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
+        brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
+        derivative: [...doc.querySelectorAll('#derivative mi')].map(el => el.textContent),
+        wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
+        conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
+          [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
+           rect(el.nextElementSibling.nextElementSibling).left - rect(el).right]),
+        deep: [...doc.querySelectorAll('#deep mi')].map(el => parseFloat(doc.defaultView.getComputedStyle(el).fontSize)),
+        rules: [...doc.querySelectorAll('#deep mfrac')].map(el => el.getAttribute('linethickness')),
+        sizes: {
+          text: size('p'), inline: size('p math mi'), inlineFraction: size('#inline-frac mi'),
+          variable: size('#sizes > mi'), numerator: size('#equation mfrac > mi'),
+          denominator: size('#equation mfrac > mi:last-child'), table: size('#sizes mtable mi'),
+          compact: size('#sizes [displaystyle="false"] mi'), nested: size('#sizes > mfrac mfrac mi'),
+          exponent: size('#sizes msup mn'),
+        },
+        fontLoaded: [...doc.fonts].some(f => f.family.includes('New Computer Modern Math EPUB') && f.status === 'loaded'),
+        font: doc.defaultView.getComputedStyle(inline).fontFamily,
+        subFonts: [...doc.querySelectorAll('p math msub > mi:nth-child(2), #labels msub > mi:nth-child(2)')]
+          .map(el => doc.defaultView.getComputedStyle(el).fontFamily),
+        inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
+        preserved: inline.querySelector('msub + mi')?.textContent === 'y',
+        subscripts: [...doc.querySelectorAll('#labels msub')].map(script => script.children[1].textContent),
+        vectors: [...doc.querySelectorAll('#vectors mi[mathvariant="bold"]')].map(el => {
+          const style = doc.defaultView.getComputedStyle(el);
+          return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('New Computer Modern Math EPUB')];
+        }),
+        equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
+        svg: Boolean(block.querySelector('svg use')),
+        display: doc.defaultView.getComputedStyle(block).display,
+        size: parseFloat(doc.defaultView.getComputedStyle(block).fontSize),
+        fractionStacked: frac && rect(frac.firstElementChild).bottom <= rect(frac.lastElementChild).top,
+      };
+    });
   }
-  console.log('New Computer Modern MathML and MathJax SVG passed in paginated and scrolled modes.');
+  for (const mode of ['paginated', 'scrolled']) {
+    if (mode === 'scrolled') await page.locator('button[aria-label="Switch to Scrolling"]').evaluate(b => b.click());
+    const info = await inspect(mode);
+    assert.ok(info.fontLoaded && info.font.includes('New Computer Modern Math EPUB'));
+    assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
+    assert.equal(info.preserved, true);
+    assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
+    assert.deepEqual(info.subscripts, [...labels, 'i']);
+    assert.equal(info.svg, false);
+    assert.equal(info.operatorGaps.length, (body.match(/data-mu=/g) ?? []).length);
+    for (const { expression, actual, expected } of info.operatorGaps) {
+      assert.ok(actual.every((space, i) => Math.abs(space - expected[i]) < 0.3),
+        `${expression} gaps in mu: expected ${expected}, got ${actual}`);
+    }
+    assert.deepEqual(info.scrollEnds, [true, true]);
+    {
+      const [width, clientWidth, height, clientHeight, overflowY] = info.setBox;
+      assert.deepEqual([width, height, overflowY], [clientWidth, clientHeight, 'hidden']);
+    }
+    assert.ok(info.aligned);
+    assert.ok(info.captionMatches);
+    assert.ok(info.wrappedNumber);
+    {
+      const [a, b, c, d] = info.deep;
+      assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);
+      assert.deepEqual(info.rules, ['200%', '50%', '0']);
+      assert.deepEqual(info.compactFences, Array(4).fill('false'));
+      assert.equal(info.tallFence, 'true');
+      assert.equal(info.brace[0], "{");
+      assert.ok(info.brace[1] >= 0.95);
+      assert.deepEqual(info.derivative, ['d', '𝑑𝑡', 'sin', 't']);
+      assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
+      assert.equal(info.conditionGaps.length, 2);
+      assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));
+      const { text, inline, inlineFraction, variable, numerator, denominator, table, compact, nested, exponent } = info.sizes;
+      assert.ok(Math.abs(variable / text - 1.08) < 0.001);
+      assert.deepEqual([numerator, denominator, table], [variable, variable, variable]);
+      assert.ok(compact < table && nested < numerator && exponent < denominator);
+      assert.equal(inline, text);
+      assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
+      assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
+      assert.equal(info.equalsPositions.length, 2);
+      assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
+      assert.equal(info.display, 'block math');
+      assert.ok(info.fractionStacked);
+      await page.locator('button[aria-label="Increase font size"]').evaluate(b => b.click());
+      await page.waitForFunction(size => {
+        const doc = document.querySelector('epub-view').renderer.getContents()[0].doc;
+        return parseFloat(doc.defaultView.getComputedStyle(doc.getElementById('equation')).fontSize) > size
+          && !document.querySelector('.reader-frame--pending');
+      }, info.size);
+    }
+  }
+  await page.close();
+  console.log('New Computer Modern MathML passed in paginated and scrolled modes.');
 } finally {
   await browser.close();
 }

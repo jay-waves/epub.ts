@@ -1,6 +1,6 @@
 import { loadDocumentFonts } from "./fonts";
 import { getReaderFontFamily } from "./font-family";
-import { applyMathSubscriptFont, applyNativeMathBold, applyNativeMathItalics, compactMathFences, expandNativeMathFences, normalizeFractionRules, normalizeMathTextSpacing, normalizeTextSubscripts, prepareMathRenderer, renderMathDocument } from "./enhancers/math";
+import { applyMathSubscriptFont, applyNativeMathBold, applyNativeMathItalics, compactMathFences, expandNativeMathFences, normalizeFractionRules, normalizeMathTextSpacing, normalizeTextSubscripts } from "./enhancers/math";
 import { applyNativeMathSpacing } from "./enhancers/math-spacing";
 import { preservePublisherFontScale } from "./enhancers/font-scaling";
 import { prepareImages } from "./enhancers/images";
@@ -8,7 +8,6 @@ import { getEpubType, markReaderSemantics } from "./enhancers/semantics";
 import { enhanceTypography, getElementLanguage } from "./enhancers/typography";
 import { enhanceTables } from "./enhancers/tables";
 
-export { clearMathCache } from "./enhancers/math";
 export { normalizePublicationCss } from "./normalization";
 
 function normalizeInlineText(value: string) {
@@ -18,7 +17,6 @@ function normalizeInlineText(value: string) {
 export async function prepareTypography(doc: Document, options: {
   fontQueries: string[];
   language?: string | string[];
-  mathRenderer?: "native" | "mathjax";
   paginated: boolean;
   reflowable: boolean;
   signal: AbortSignal;
@@ -38,9 +36,6 @@ export async function prepareTypography(doc: Document, options: {
     ? [...options.fontQueries, '1em "New Computer Modern Math EPUB"']
     : options.fontQueries;
   const fontsReady = loadDocumentFonts(doc, queries);
-  const mathReady = options.mathRenderer === "mathjax" && doc.querySelector('math[display="block" i]')
-    ? prepareMathRenderer()
-    : null;
   const codeBlocks = doc.querySelectorAll<HTMLElement>("pre");
   const highlighting = codeBlocks.length
     ? import("./enhancers/highlighter").then(async ({ highlightReaderCodeBlocks }) => {
@@ -63,10 +58,7 @@ export async function prepareTypography(doc: Document, options: {
   await fontsReady;
   if (options.signal.aborted) return;
 
-  await Promise.all([
-    mathReady && renderMathDocument(doc, options.signal, mathReady),
-    highlighting,
-  ]);
+  await highlighting;
   if (hasMath && !options.signal.aborted) {
     normalizeFractionRules(doc);
     expandNativeMathFences(doc);
