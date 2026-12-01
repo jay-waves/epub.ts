@@ -163,8 +163,7 @@ export function createBookStyles(options: ReaderBookStyleOptions): readonly [str
     ? "brightness(0.72) contrast(0.92) saturate(0.88)"
     : "none";
   const dynamicStyles = `
-    html,
-    body {
+    html {
       --theme-bg-color: ${theme.background} !important;
       --reader-fg-color: ${theme.foreground};
       --reader-link-color: ${theme.link};
@@ -184,43 +183,13 @@ export function createBookStyles(options: ReaderBookStyleOptions): readonly [str
       --reader-paragraph-spacing: ${layout.paragraphSpacing};
       --reader-media-filter: ${mediaFilter};
       --reader-image-max-inline-size: ${imageMaxInlineSize}%;
-      --reader-color-scheme: ${theme.mode};
       --reader-config-font-serif: ${serializeFontFamily(fonts.serif, READER_LATIN_FONT_FAMILY)};
       --reader-config-font-sans: ${serializeFontFamily(fonts.sans, "system-ui")};
       --reader-config-font-mono: ${serializeFontFamily(fonts.mono, READER_MONO_FONT_FAMILY)};
       ${textAlignment === "auto" ? "" : `--reader-text-align-override: ${textAlignment};`}
       color-scheme: ${theme.mode};
     }
-    ::selection {
-      background-color: var(--reader-selection-color) !important;
-      color: var(--reader-fg-color) !important;
-      text-shadow: none !important;
-    }
-    body span:not([class~="highlight"]):not([class~="highlighted"]):not([class~="hilite"]) {
-      background: transparent !important;
-    }
-    body :is(mark, [class~="highlight"], [class~="highlighted"], [class~="hilite"]) {
-      background: var(--reader-highlight-bg) !important;
-    }
-    body :is(mark, [class~="highlight"], [class~="highlighted"], [class~="hilite"]),
-    body :is(mark, [class~="highlight"], [class~="highlighted"], [class~="hilite"])
-      :where(*:not(svg):not(svg *)) {
-      color: var(--reader-highlight-fg) !important;
-      -webkit-text-fill-color: var(--reader-highlight-fg) !important;
-      text-shadow: none !important;
-    }
     ${READER_CODE_HIGHLIGHT_THEMES[theme.id]}
-    .hljs {
-      display: block !important;
-      overflow-x: visible !important;
-      -webkit-text-fill-color: currentColor !important;
-    }
-    .hljs * {
-      font-family: inherit !important;
-      font-size: inherit !important;
-      line-height: inherit !important;
-      -webkit-text-fill-color: currentColor !important;
-    }
   `;
   const value: [string, string] = [
     READER_BOOK_FOUNDATION_STYLES,

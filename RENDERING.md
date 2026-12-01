@@ -43,6 +43,11 @@ Typography derives direction from the document language, using book metadata as 
 fallback. Fixed documents retain their publisher layout. Reflowable preparation
 starts font loading, conditionally loads highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
+Reflowable prose scales from the publication’s computed font sizes. Code and links
+use the reader’s monospace size. The book stylesheet controls line height, spacing,
+colors and component layout. Headings prefer to stay with the next block. Native
+table captions sit below their table, and long cell text may wrap within a column.
+Language-specific font stacks inherit from the document or a nested language span.
 Native MathML repairs split word subscripts in rendered math rows: after an
 explicitly upright single-letter subscript, adjacent single-letter identifiers
 extend the label up to an operator, space, group, or differently styled token.

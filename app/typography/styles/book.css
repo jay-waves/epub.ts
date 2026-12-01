@@ -1,512 +1,527 @@
 @namespace epub "http://www.idpf.org/2007/ops";
-    html,
-    body {
-      --reader-list-font-size: calc(var(--reader-font-size) * 0.9);
-      --reader-list-paragraph-spacing: calc(var(--reader-paragraph-spacing) * 0.72);
-      --reader-media-spacing: max(1em, calc(var(--reader-paragraph-spacing) * 1.15));
-      --reader-small-font-size: calc(var(--reader-font-size) * 0.78);
-      --reader-code-font-size: calc(var(--reader-font-size) * 0.7);
-      --reader-math-font-size: calc(var(--reader-font-size) * 0.9);
-      --reader-equation-gap: clamp(0.45em, var(--reader-paragraph-spacing), 0.85em);
-      --reader-footnote-font-size: calc(var(--reader-font-size) * 0.82);
-      --reader-small-line-height: 1.4;
-      --reader-font-serif: var(--reader-config-font-serif);
-      --reader-font-sans: var(--reader-config-font-sans);
-      --reader-font-mono: var(--reader-config-font-mono);
-      color-scheme: var(--reader-color-scheme);
-      font-size: var(--reader-font-size) !important;
-      background: var(--theme-bg-color) !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      max-inline-size: none !important;
-      max-width: none !important;
-      inline-size: auto !important;
-      width: auto !important;
-      scrollbar-width: none !important;
-    }
-    body {
-      font-family: var(--reader-font-serif) !important;
-      font-size-adjust: none;
-      line-height: var(--reader-line-height) !important;
-      letter-spacing: var(--reader-letter-spacing) !important;
-    }
-    body :where(
-      *:not(math):not(math *):not(svg):not(svg *):not(code):not(pre):not(kbd):not(samp):not(input):not(textarea):not(select):not(button):not(.hljs):not(.hljs *)
-    ) {
-      font-family: var(--reader-font-serif) !important;
-    }
-    body,
-    body :where(*:not(svg):not(svg *):not(a):not(a *):not(.hljs):not(.hljs *)) {
-      color: var(--reader-fg-color) !important;
-      -webkit-text-fill-color: var(--reader-fg-color) !important;
-      text-shadow: none !important;
-    }
-    body {
-      caret-color: var(--reader-fg-color) !important;
-    }
-    a,
-    a :where(*:not(svg):not(svg *)) {
-      color: var(--reader-link-color) !important;
-      -webkit-text-fill-color: var(--reader-link-color) !important;
-    }
-    :is(code, pre, kbd, samp, tt, textarea, .hljs, a[href], [data-reader-role~="mono"]),
-    :is(code, pre, kbd, samp, tt, .hljs, a[href], [data-reader-role~="mono"]) :where(*:not(math):not(math *):not(svg):not(svg *)) {
-      font-family: var(--reader-font-mono) !important;
-      font-size: var(--reader-code-font-size) !important;
-      font-size-adjust: none !important;
-    }
-    :is(code, pre, kbd, samp, textarea, [data-reader-role~="mono"]):not(textarea):not(.hljs),
-    :is(code, pre, kbd, samp):not(.hljs) *:not(.hljs *) {
-      color: var(--reader-fg-color) !important;
-      -webkit-text-fill-color: var(--reader-fg-color) !important;
-      text-shadow: none !important;
-    }
-    :is(input, textarea, select, button) {
-      font-family: var(--reader-font-sans) !important;
-    }
-    math {
-      font-family: "New Computer Modern Math EPUB", math !important;
-      font-size: var(--reader-math-font-size) !important;
-      font-size-adjust: none !important;
-      font-synthesis: none !important;
-      letter-spacing: normal !important;
-      word-spacing: normal !important;
-      text-indent: 0 !important;
-      break-inside: avoid !important;
-    }
-    math mi[mathvariant="bold" i] {
-      text-transform: none !important;
-      font-style: normal !important;
-      font-weight: bold !important;
-      font-synthesis: weight !important;
-    }
-    math mi[data-reader-math-bold] {
-      font-family: "New Computer Modern Math EPUB", math !important;
-      font-weight: 400 !important;
-      font-synthesis: none !important;
-    }
-    math mtd[columnalign="left" i] { text-align: left; }
-    math mtd[columnalign="right" i] { text-align: right; }
-    math:not([display="block" i]) {
-      display: inline math !important;
-      --reader-math-font-size: 1em;
-    }
-    /* A nested fraction takes one smaller step per level, including through rows. */
-    mfrac mfrac:not([displaystyle="true" i]) > :not([scriptlevel], [mathsize]) {
-      font-size: 88%;
-    }
-    math[display="block" i] mtable:not([displaystyle]) {
-      math-style: inherit;
-    }
-    math[display="block" i] {
-      --reader-math-font-size: calc(var(--reader-font-size) * 1.08);
-      display: block math !important;
-      inline-size: 100%;
-      box-sizing: border-box;
-      margin: var(--reader-equation-gap) auto;
-      padding-block: 0.42em;
-      overflow-x: auto;
-      overflow-y: hidden;
-    }
-    p.equation:has(> .label):has(> math[display="block" i]) {
-      display: flex !important;
-      flex-wrap: wrap;
-      align-items: center;
-      column-gap: 0.5em;
-      padding-block: calc(var(--reader-equation-gap) / 2);
-      text-indent: 0 !important;
-      break-inside: avoid;
-    }
-    p.equation:has(> .label) > math[display="block" i] {
-      flex: 1 1 max-content;
-      order: 0;
-      margin-block: 0 !important;
-      min-inline-size: 0;
-    }
-    p.equation:has(> math[display="block" i]) > .label {
-      order: 1;
-      flex: none;
-      color: var(--reader-muted-color) !important;
-      -webkit-text-fill-color: var(--reader-muted-color) !important;
-      font-variant-numeric: lining-nums tabular-nums;
-      position: static !important;
-      margin: 0 !important;
-      margin-inline-start: auto !important;
-      line-height: 1.2 !important;
-      white-space: nowrap;
-    }
-    :is(pre, math[display="block" i],
-        div:has(> pre), figure:has(> pre)) {
-      --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 42%, transparent);
-      scrollbar-width: thin;
-      scrollbar-color: var(--reader-content-scroll-thumb) transparent;
-    }
-    @media (hover: hover) {
-      :is(pre, math[display="block" i],
-          div:has(> pre), figure:has(> pre)):hover {
-        --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 65%, transparent);
-      }
-    }
-    :is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) {
-      font-size: var(--reader-font-size) !important;
-      line-height: var(--reader-line-height) !important;
-      letter-spacing: var(--reader-letter-spacing) !important;
-      text-align: var(--reader-text-align-override, var(--reader-text-align, start));
-      text-justify: var(--reader-text-justify, auto);
-      hyphens: var(--reader-hyphens, auto) !important;
-      hyphenate-limit-chars: 8 3 3 !important;
-      line-break: var(--reader-line-break, auto);
-      overflow-wrap: break-word;
-      text-autospace: var(--reader-text-autospace, normal);
-      word-break: var(--reader-word-break, normal);
-      word-spacing: var(--reader-word-spacing) !important;
-    }
-    :is(p, [data-reader-role~="paragraph"]) {
-      margin-block-start: 0 !important;
-      margin-block-end: var(--reader-paragraph-spacing) !important;
-    }
-    :is(p, li, blockquote, dd, dt, [data-reader-role~="paragraph"]) {
-      text-wrap: pretty !important;
-    }
-    :is(ul, ol),
-    blockquote,
-    li,
-    li :is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) {
-      font-size: var(--reader-list-font-size) !important;
-      line-height: var(--reader-line-height) !important;
-    }
-    :is(ul, ol),
-    blockquote {
-      margin-block-start: 0 !important;
-      margin-block-end: var(--reader-list-paragraph-spacing) !important;
-    }
-    li {
-      margin-block-start: 0 !important;
-      margin-block-end: var(--reader-list-paragraph-spacing) !important;
-    }
-    li > :last-child {
-      margin-block-end: 0 !important;
-    }
-    :is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) :where(span, a, em, strong, b, i) {
-      font-size: inherit !important;
-      line-height: inherit !important;
-      letter-spacing: inherit !important;
-      word-spacing: inherit !important;
-    }
-    :is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]),
-    :is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]) * {
-      font-family: var(--reader-font-sans) !important;
-      font-weight: 700 !important;
-      font-style: normal !important;
-      letter-spacing: 0 !important;
-      font-variation-settings: "wght" 700 !important;
-      font-synthesis: weight !important;
-      -webkit-text-stroke: 0 transparent !important;
-      text-shadow: none !important;
-      opacity: 1 !important;
-    }
-    :is(h1, h2, h3, h4, h5, h6, [data-reader-role~="heading"]) {
-      text-wrap: balance !important;
-    }
-    h1 { font-size: calc(var(--reader-font-size) * 1.55) !important; line-height: 1.35 !important; }
-    h2 { font-size: calc(var(--reader-font-size) * 1.35) !important; line-height: 1.38 !important; }
-    h3, [data-reader-role~="heading"] {
-      font-size: calc(var(--reader-font-size) * 1.2) !important;
-      line-height: 1.42 !important;
-    }
-    h4, h5, h6 {
-      font-size: calc(var(--reader-font-size) * 1.1) !important;
-      line-height: 1.45 !important;
-    }
-    :is(h1, h2, h3, h4, h5, h6, [data-reader-role~="heading"]) :where(span, a, em, strong, b, i) {
-      font-size: inherit !important;
-      line-height: inherit !important;
-      font-weight: inherit !important;
-    }
-    :is(a[epub|type~="noteref"], a[role~="doc-noteref"], a[epub|type~="biblioref"], a[role~="doc-biblioref"], a[epub|type~="glossref"], a[role~="doc-glossref"], sup a, a sup, small a[href^="#"]) {
-      display: inline !important;
-      margin: 0 !important;
-      padding: 0 0.08em !important;
-      border: 0 !important;
-      background: transparent !important;
-      font-size: 0.72em !important;
-      line-height: 0 !important;
-      text-align: inherit !important;
-      vertical-align: super !important;
-      word-spacing: 0 !important;
-    }
-    :is(a[epub|type~="noteref"], a[role~="doc-noteref"]) img.epub-footnote,
-    :is(a[epub|type~="noteref"], a[role~="doc-noteref"]) img[alt] {
-      display: none !important;
-    }
-    :is(a[epub|type~="noteref"], a[role~="doc-noteref"])[data-reader-footnote-image="true"]::after {
-      content: attr(data-footnote-label) !important;
-      display: inline !important;
-      font-size: 0.9em !important;
-      line-height: 1 !important;
-      vertical-align: baseline !important;
-    }
-    :is(a[epub|type~="noteref"], a[role~="doc-noteref"], a[epub|type~="biblioref"], a[role~="doc-biblioref"], a[epub|type~="glossref"], a[role~="doc-glossref"], sup a, a sup, small a[href^="#"]) * {
-      display: inline !important;
-      font-size: inherit !important;
-      line-height: inherit !important;
-      text-align: inherit !important;
-      vertical-align: baseline !important;
-    }
-    :is(blockquote, [data-reader-role~="quote"]),
-    blockquote :is(p, span, a, em, strong, b, i, code, kbd, samp, pre) {
-      font-size: var(--reader-list-font-size) !important;
-      line-height: var(--reader-line-height) !important;
-      word-spacing: 0 !important;
-    }
-    :is(blockquote, [data-reader-role~="quote"]) {
-      opacity: 0.94 !important;
-    }
-    blockquote {
-      margin-inline: 1.25em !important;
-      padding-inline-start: 1em !important;
-      border-inline-start: 0.18em solid var(--reader-border-color) !important;
-    }
-    blockquote :is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]),
-    blockquote :where(span, a, em, strong, b, i) {
-      font-size: var(--reader-list-font-size) !important;
-      line-height: var(--reader-line-height) !important;
-    }
-    blockquote[class] :is(p, span, a, em, strong, b, i, code),
-    blockquote :is(p, span, a, em, strong, b, i, code)[class] {
-      font-size: var(--reader-list-font-size) !important;
-      line-height: var(--reader-line-height) !important;
-    }
-    :is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]),
-    :is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]) * {
-      font-size: calc(var(--reader-font-size) * 0.9) !important;
-      line-height: var(--reader-small-line-height) !important;
-      word-spacing: 0 !important;
-    }
-    :is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]) {
-      margin-block: 0.65em !important;
-      padding-block: 0.08em !important;
-      padding-inline: 0.75em 0 !important;
-      border: 0 !important;
-      border-inline-start: 0.12em solid var(--reader-border-color) !important;
-      border-radius: 0 !important;
-      background: transparent !important;
-      opacity: 0.9 !important;
-    }
-    :is(aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[role~="doc-footnote"], aside[role~="doc-endnote"], li[epub|type~="footnote"], li[epub|type~="endnote"], li[epub|type~="rearnote"], li[role~="doc-footnote"], li[role~="doc-endnote"], [data-reader-role~="footnote"], [data-reader-footnote-target="true"]) {
-      display: block !important;
-      position: relative !important;
-      margin-block: 0.55em !important;
-      margin-inline: 0 !important;
-      padding: 0 !important;
-      border: 0 !important;
-      border-radius: 0 !important;
-      background: transparent !important;
+html {
+  --reader-list-paragraph-spacing: calc(var(--reader-paragraph-spacing) * 0.72);
+  --reader-media-spacing: max(1em, calc(var(--reader-paragraph-spacing) * 1.15));
+  --reader-code-font-size: calc(var(--reader-font-size) * 0.7);
+  --reader-equation-gap: clamp(0.45em, var(--reader-paragraph-spacing), 0.85em);
+  --reader-footnote-font-size: calc(var(--reader-font-size) * 0.82);
+  --reader-small-line-height: 1.4;
+  --reader-font-serif: var(--reader-config-font-serif);
+  --reader-font-sans: var(--reader-config-font-sans);
+  --reader-font-mono: var(--reader-config-font-mono);
+}
+html, body {
+  font-size: var(--reader-font-size) !important;
+  background: var(--theme-bg-color) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-inline-size: none !important;
+  max-width: none !important;
+  inline-size: auto !important;
+  width: auto !important;
+  scrollbar-width: none !important;
+}
+body {
+  font-family: var(--reader-font-serif) !important;
+  caret-color: var(--reader-fg-color) !important;
+  font-size-adjust: none;
+  line-height: var(--reader-line-height) !important;
+  letter-spacing: var(--reader-letter-spacing) !important;
+}
+body :where(
+  :not(math, math *, svg, svg *, code, pre, kbd, samp, input, textarea, select, button, .hljs, .hljs *)
+) {
+  font-family: var(--reader-font-serif) !important;
+}
+body,
+body :where(*:not(svg, svg *, a, a *, .hljs, .hljs *)) {
+  color: var(--reader-fg-color) !important;
+  -webkit-text-fill-color: var(--reader-fg-color) !important;
+  text-shadow: none !important;
+}
+a,
+a :where(*:not(svg, svg *)) {
+  color: var(--reader-link-color) !important;
+  -webkit-text-fill-color: var(--reader-link-color) !important;
+}
+:is(code, pre, kbd, samp, tt, textarea, .hljs, a[href], [data-reader-role~="mono"]),
+:is(code, pre, kbd, samp, tt, .hljs, a[href], [data-reader-role~="mono"]) :where(*:not(math, math *, svg, svg *)) {
+  font-family: var(--reader-font-mono) !important;
+  font-size: var(--reader-code-font-size) !important;
+  font-size-adjust: none !important;
+}
+:is(code, pre, kbd, samp, [data-reader-role~="mono"]):not(.hljs),
+:is(code, pre, kbd, samp):not(.hljs) *:not(.hljs *) {
+  color: var(--reader-fg-color) !important;
+  -webkit-text-fill-color: var(--reader-fg-color) !important;
+  text-shadow: none !important;
+}
+:is(input, textarea, select, button) {
+  font-family: var(--reader-font-sans) !important;
+}
 
-      color: var(--reader-muted-color) !important;
-      -webkit-text-fill-color: var(--reader-muted-color) !important;
+math {
+  font-family: "New Computer Modern Math EPUB", math !important;
+  font-size: var(--reader-math-font-size) !important;
+  font-size-adjust: none !important;
+  font-synthesis: none !important;
+  letter-spacing: normal !important;
+  word-spacing: normal !important;
+  text-indent: 0 !important;
+  break-inside: avoid !important;
+}
+math mi[mathvariant="bold" i] {
+  text-transform: none !important;
+  font-style: normal !important;
+  font-weight: bold !important;
+  font-synthesis: weight !important;
+}
+math mi[data-reader-math-bold] {
+  font-family: "New Computer Modern Math EPUB", math !important;
+  font-weight: 400 !important;
+  font-synthesis: none !important;
+}
+math mtd[columnalign="left" i] { text-align: left; }
+math mtd[columnalign="right" i] { text-align: right; }
+math:not([display="block" i]) {
+  display: inline math !important;
+  --reader-math-font-size: 1em;
+}
+/* A nested fraction takes one smaller step per level, including through rows. */
+mfrac mfrac:not([displaystyle="true" i]) > :not([scriptlevel], [mathsize]) {
+  font-size: 88%;
+}
+math[display="block" i] mtable:not([displaystyle]) {
+  math-style: inherit;
+}
+math[display="block" i] {
+  --reader-math-font-size: calc(var(--reader-font-size) * 1.08);
+  display: block math !important;
+  inline-size: 100%;
+  box-sizing: border-box;
+  margin: var(--reader-equation-gap) auto;
+  padding-block: 0.42em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
 
-      font-size: var(--reader-footnote-font-size) !important;
-      line-height: var(--reader-small-line-height) !important;
-      text-align: start !important;
-    }
-    [data-reader-footnote-target="true"][data-reader-footnote-generated-label] {
-      padding-inline-start: 2.1em !important;
-    }
-    [data-reader-footnote-target="true"][data-reader-footnote-generated-label]::before {
-      content: attr(data-footnote-label) !important;
-      position: absolute !important;
-      inset-inline-start: 0 !important;
-      top: 0 !important;
-      min-inline-size: 1.6em !important;
+p.equation:has(> .label):has(> math[display="block" i]) {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5em;
+  padding-block: calc(var(--reader-equation-gap) / 2);
+  text-indent: 0 !important;
+  break-inside: avoid;
+}
+p.equation:has(> .label) > math[display="block" i] {
+  flex: 1 1 max-content;
+  order: 0;
+  margin-block: 0 !important;
+  min-inline-size: 0;
+}
+p.equation:has(> math[display="block" i]) > .label {
+  order: 1;
+  flex: none;
+  color: var(--reader-muted-color) !important;
+  -webkit-text-fill-color: var(--reader-muted-color) !important;
+  font-variant-numeric: lining-nums tabular-nums;
+  position: static !important;
+  margin: 0 !important;
+  margin-inline-start: auto !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
+}
+:is(pre, math[display="block" i],
+    div:has(> pre), figure:has(> pre)) {
+  --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 42%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--reader-content-scroll-thumb) transparent;
+}
+@media (hover: hover) {
+  :is(pre, math[display="block" i],
+      div:has(> pre), figure:has(> pre)):hover {
+    --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 65%, transparent);
+  }
+}
 
-      color: var(--reader-muted-color) !important;
-      -webkit-text-fill-color: var(--reader-muted-color) !important;
+:is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) {
+  line-height: var(--reader-line-height) !important;
+  letter-spacing: var(--reader-letter-spacing) !important;
+  text-align: var(--reader-text-align-override, var(--reader-text-align, start));
+  text-justify: var(--reader-text-justify, auto);
+  hyphens: var(--reader-hyphens, auto) !important;
+  hyphenate-limit-chars: 8 3 3 !important;
+  line-break: var(--reader-line-break, auto);
+  overflow-wrap: break-word;
+  text-autospace: var(--reader-text-autospace, normal);
+  word-break: var(--reader-word-break, normal);
+  word-spacing: var(--reader-word-spacing) !important;
+}
+:is(p, [data-reader-role~="paragraph"]) {
+  margin-block: 0 var(--reader-paragraph-spacing) !important;
+}
+:is(p, li, blockquote, dd, dt, [data-reader-role~="paragraph"]) {
+  text-wrap: pretty !important;
+}
+:is(ul, ol, li, blockquote) {
+  margin-block: 0 var(--reader-list-paragraph-spacing) !important;
+}
+li > :last-child {
+  margin-block-end: 0 !important;
+}
+:is(p, li, blockquote, dd, dt, td, th, [data-reader-role~="paragraph"]) :where(span, a, em, strong, b, i) {
+  line-height: inherit !important;
+  letter-spacing: inherit !important;
+  word-spacing: inherit !important;
+}
 
-      font-family: var(--reader-font-sans) !important;
-      font-size: calc(var(--reader-footnote-font-size) * 0.9) !important;
-      font-weight: 700 !important;
-      line-height: inherit !important;
-      text-align: end !important;
-    }
-    :is(aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[role~="doc-footnote"], aside[role~="doc-endnote"], li[epub|type~="footnote"], li[epub|type~="endnote"], li[epub|type~="rearnote"], li[role~="doc-footnote"], li[role~="doc-endnote"], [data-reader-role~="footnote"], [data-reader-footnote-target="true"]) :is(p, div, span, a, small) {
+:is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]),
+:is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]) * {
+  font-family: var(--reader-font-sans) !important;
+  font-weight: 700 !important;
+  font-style: normal !important;
+  letter-spacing: 0 !important;
+  font-synthesis: weight !important;
+  -webkit-text-stroke: 0 transparent !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+:is(h1, h2, h3, h4, h5, h6, [data-reader-role~="heading"]) {
+  text-wrap: balance !important;
+  overflow-wrap: anywhere;
+  break-after: avoid;
+}
+h1 { line-height: 1.35 !important; }
+h2 { line-height: 1.38 !important; }
+h3, [data-reader-role~="heading"] {
+  line-height: 1.42 !important;
+}
+h4, h5, h6 {
+  line-height: 1.45 !important;
+}
+:is(h1, h2, h3, h4, h5, h6, [data-reader-role~="heading"]) :where(span, a, em, strong, b, i) {
+  line-height: inherit !important;
+  font-weight: inherit !important;
+}
 
-      color: var(--reader-muted-color) !important;
-      -webkit-text-fill-color: var(--reader-muted-color) !important;
+:is(a[epub|type~="noteref"], a[role~="doc-noteref"], a[epub|type~="biblioref"], a[role~="doc-biblioref"], a[epub|type~="glossref"], a[role~="doc-glossref"], sup a, a sup, small a[href^="#"]) {
+  display: inline !important;
+  margin: 0 !important;
+  padding: 0 0.08em !important;
+  border: 0 !important;
+  background: transparent !important;
+  line-height: 0 !important;
+  text-align: inherit !important;
+  vertical-align: super !important;
+  word-spacing: 0 !important;
 
-      font-size: inherit !important;
-      line-height: inherit !important;
-      text-align: start !important;
-    }
-    :is(.sans, [data-reader-role~="sans"]),
-    :is(.sans, [data-reader-role~="sans"]) :where(*) {
-      font-family: var(--reader-font-sans) !important;
-    }
-    :is(ul, ol, dl) { margin-inline: 0 !important; }
-    :is(figure, [data-reader-role~="figure"]) {
-      max-inline-size: 100% !important;
-      margin-block: var(--reader-media-spacing) !important;
-      margin-inline: auto !important;
-      text-align: center !important;
-      box-sizing: border-box !important;
-    }
-    [data-reader-media-block="true"] {
-      margin-block: var(--reader-media-spacing) !important;
-      text-align: center !important;
-    }
-    :is(img, svg, video) {
-      max-inline-size: 100% !important;
-      max-width: 100% !important;
-      block-size: auto !important;
-      height: auto !important;
-      filter: var(--reader-media-filter) !important;
-    }
-    :is(figure, [data-reader-media-block="true"]) img,
-    img.reader-content-image {
-      display: block !important;
-      margin-inline: auto !important;
-    }
-    img.reader-content-image {
-      inline-size: auto !important;
-      width: auto !important;
-      max-inline-size: var(--reader-image-max-inline-size) !important;
-      max-width: var(--reader-image-max-inline-size) !important;
-      border-radius: 0.5rem !important;
-    }
-    img.reader-zoomable-image {
-      cursor: zoom-in !important;
-    }
-    figure img.reader-content-image {
-      margin-block-end: 0.75em !important;
-    }
-    :is(table, [data-reader-role~="table"]):not(#reader-table-theme) {
-      max-inline-size: 100% !important;
-      max-width: 100% !important;
-      inline-size: fit-content !important;
-      width: fit-content !important;
-      margin-block: var(--reader-equation-gap) !important;
-      margin-inline: auto !important;
-      border-collapse: collapse !important;
-      table-layout: auto !important;
-      border: 1px solid var(--reader-border-color) !important;
-      background: color-mix(in srgb, var(--reader-panel-bg) 64%, transparent) !important;
-      font-size: var(--reader-small-font-size) !important;
-      line-height: var(--reader-small-line-height) !important;
-      overflow-wrap: break-word !important;
-      word-break: normal !important;
-      break-inside: auto !important;
-    }
-    :is(table, [data-reader-role~="table"]):not(#reader-table-theme) :is(thead, tbody, tfoot, tr, th, td) {
-      border-color: var(--reader-border-color) !important;
-      background: transparent !important;
-    }
-    :is(table, [data-reader-role~="table"]) :is(th, td) {
-      min-inline-size: 0 !important;
-      max-inline-size: 18rem !important;
-      padding: 0.4em 0.72em !important;
-      border: 1px solid var(--reader-border-color) !important;
-      vertical-align: top !important;
-      font-size: inherit !important;
-      overflow-wrap: break-word !important;
-      word-break: keep-all !important;
-      white-space: normal !important;
-      hyphens: auto !important;
-      line-height: inherit !important;
-    }
-    :is(table, [data-reader-role~="table"]):not(#reader-table-theme) th {
-      background: color-mix(in srgb, var(--reader-fg-color) 9%, var(--reader-panel-bg)) !important;
-      font-family: var(--reader-font-sans) !important;
-      font-weight: 650 !important;
-      text-align: start !important;
-    }
-    :is(table, [data-reader-role~="table"]) thead {
-      break-after: avoid !important;
-    }
-    :is(table, [data-reader-role~="table"]) tr:not([data-reader-oversized-row]) {
-      break-inside: avoid !important;
-    }
-    :is(table, [data-reader-role~="table"]) tr[data-reader-oversized-row] {
-      break-inside: auto !important;
-    }
-    :is(table, [data-reader-role~="table"]):not(#reader-table-theme) tbody tr:nth-child(even) {
-      background: color-mix(in srgb, var(--reader-fg-color) 4%, transparent) !important;
-    }
-    :is(table, [data-reader-role~="table"]) :is(th, td) > :first-child {
-      margin-block-start: 0 !important;
-    }
-    :is(table, [data-reader-role~="table"]) :is(th, td) > :last-child {
-      margin-block-end: 0 !important;
-    }
-    :is(figcaption, caption, [data-reader-role~="caption"]) {
-      display: block !important;
-      margin-inline: auto !important;
-      margin-block: 0.45em 0.75em !important;
-      text-align: center !important;
-      caption-side: bottom !important;
+  & * {
+    display: inline !important;
+    line-height: inherit !important;
+    text-align: inherit !important;
+    vertical-align: baseline !important;
+  }
+}
+:is(a[epub|type~="noteref"], a[role~="doc-noteref"]) :is(img.epub-footnote, img[alt]) {
+  display: none !important;
+}
+:is(a[epub|type~="noteref"], a[role~="doc-noteref"])[data-reader-footnote-image="true"]::after {
+  content: attr(data-footnote-label) !important;
+  display: inline !important;
+  font-size: 0.9em !important;
+  line-height: 1 !important;
+  vertical-align: baseline !important;
+}
 
-      color: var(--reader-muted-color) !important;
-      -webkit-text-fill-color: var(--reader-muted-color) !important;
+:is(blockquote, [data-reader-role~="quote"]),
+blockquote :is(p, span, a, em, strong, b, i, code, kbd, samp, pre) {
+  line-height: var(--reader-line-height) !important;
+  word-spacing: 0 !important;
+}
+:is(blockquote, [data-reader-role~="quote"]) {
+  opacity: 0.94 !important;
+}
+blockquote {
+  margin-inline: 1.25em !important;
+  padding-inline-start: 1em !important;
+  border-inline-start: 0.18em solid var(--reader-border-color) !important;
+}
 
-      font-family: var(--reader-font-serif) !important;
-      font-size: 0.82em !important;
-      line-height: 1.45 !important;
-      word-spacing: 0 !important;
-      text-wrap: balance !important;
-      opacity: 1 !important;
-    }
-    :is(figcaption, caption, [data-reader-role~="caption"]) :is(a, span, em, strong, b, i, small, cite, q, mark, abbr) {
-      color: inherit !important;
-      -webkit-text-fill-color: inherit !important;
-      font-family: inherit !important;
-      font-size: inherit !important;
-      line-height: inherit !important;
-      letter-spacing: inherit !important;
-      word-spacing: inherit !important;
-      text-align: inherit !important;
-    }
-    :is(code, kbd, samp, tt):not(pre *):not(.hljs) {
-      display: inline !important;
-      vertical-align: 0.1em !important;
+:is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]),
+:is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]) * {
+  line-height: var(--reader-small-line-height) !important;
+  word-spacing: 0 !important;
+}
+:is(aside, details, [data-reader-role~="note"]):not([data-reader-role~="footnote"]) {
+  margin-block: 0.65em !important;
+  padding-block: 0.08em !important;
+  padding-inline: 0.75em 0 !important;
+  border: 0 !important;
+  border-inline-start: 0.12em solid var(--reader-border-color) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  opacity: 0.9 !important;
+}
+:is([data-reader-role~="footnote"], [data-reader-footnote-target="true"]) {
+  display: block !important;
+  position: relative !important;
+  margin-block: 0.55em !important;
+  margin-inline: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
 
-      font-size: var(--reader-code-font-size) !important;
-      line-height: var(--reader-small-line-height) !important;
+  color: var(--reader-muted-color) !important;
+  -webkit-text-fill-color: var(--reader-muted-color) !important;
 
-      border-radius: 0.25em !important;
-      border: 1px solid var(--reader-border-color) !important;
-      background: var(--reader-panel-bg) !important;
-      padding: 0.08em 0.28em !important;
-      box-decoration-break: clone !important;
-    }
-    pre,
-    .hljs {
-      white-space: pre-wrap !important;
-      overflow-wrap: anywhere !important;
-      word-break: break-word !important;
+  line-height: var(--reader-small-line-height) !important;
+  text-align: start !important;
+}
+[data-reader-footnote-target="true"][data-reader-footnote-generated-label] {
+  padding-inline-start: 2.1em !important;
+}
+[data-reader-footnote-target="true"][data-reader-footnote-generated-label]::before {
+  content: attr(data-footnote-label) !important;
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  inset-block-start: 0 !important;
+  min-inline-size: 1.6em !important;
 
-      font-size: var(--reader-code-font-size) !important;
-      line-height: var(--reader-small-line-height) !important;
+  color: var(--reader-muted-color) !important;
+  -webkit-text-fill-color: var(--reader-muted-color) !important;
 
-      font-family: var(--reader-font-mono) !important;
-      max-inline-size: 100% !important;
-      margin-block: 1em !important;
-      padding: 0.9em 1em !important;
-      border: 1px solid var(--reader-border-color) !important;
-      border-radius: 0.35em !important;
-      background: var(--reader-panel-bg) !important;
-      overflow: visible !important;
+  font-family: var(--reader-font-sans) !important;
+  font-size: calc(var(--reader-footnote-font-size) * 0.9) !important;
+  font-weight: 700 !important;
+  line-height: inherit !important;
+  text-align: end !important;
+}
+:is([data-reader-role~="footnote"], [data-reader-footnote-target="true"]) :is(p, div, span, a, small) {
 
-      break-inside: auto !important;
+  color: var(--reader-muted-color) !important;
+  -webkit-text-fill-color: var(--reader-muted-color) !important;
 
-      box-decoration-break: clone !important;
-    }
-    pre code,
-    pre .hljs,
-    .hljs code {
-      white-space: inherit !important;
-      overflow-wrap: inherit !important;
-      word-break: inherit !important;
-      break-inside: auto !important;
-      border: 0 !important;
-      background: transparent !important;
-      padding: 0 !important;
-    }
+  line-height: inherit !important;
+  text-align: start !important;
+}
+:is(.sans, [data-reader-role~="sans"]),
+:is(.sans, [data-reader-role~="sans"]) :where(*) {
+  font-family: var(--reader-font-sans) !important;
+}
+:is(ul, ol, dl) { margin-inline: 0 !important; }
+
+:is(figure, [data-reader-role~="figure"]) {
+  max-inline-size: 100% !important;
+  margin-block: var(--reader-media-spacing) !important;
+  margin-inline: auto !important;
+  text-align: center !important;
+  box-sizing: border-box !important;
+}
+[data-reader-media-block="true"] {
+  margin-block: var(--reader-media-spacing) !important;
+  text-align: center !important;
+}
+:is(img, svg, video) {
+  max-inline-size: 100% !important;
+  max-width: 100% !important;
+  block-size: auto !important;
+  height: auto !important;
+  filter: var(--reader-media-filter) !important;
+}
+:is(figure, [data-reader-media-block="true"]) img,
+img.reader-content-image {
+  display: block !important;
+  margin-inline: auto !important;
+}
+img.reader-content-image {
+  inline-size: auto !important;
+  width: auto !important;
+  max-inline-size: var(--reader-image-max-inline-size) !important;
+  max-width: var(--reader-image-max-inline-size) !important;
+  border-radius: 0.5rem !important;
+}
+img.reader-zoomable-image {
+  cursor: zoom-in !important;
+}
+figure img.reader-content-image {
+  margin-block-end: 0.75em !important;
+}
+
+:is(table, [data-reader-role~="table"]) {
+  &:not(#reader-table-theme) {
+    max-inline-size: 100% !important;
+    max-width: 100% !important;
+    inline-size: fit-content !important;
+    width: fit-content !important;
+    margin-block: var(--reader-equation-gap) !important;
+    margin-inline: auto !important;
+    border-collapse: collapse !important;
+    table-layout: auto !important;
+    border: 1px solid var(--reader-border-color) !important;
+    background: color-mix(in srgb, var(--reader-panel-bg) 64%, transparent) !important;
+    line-height: var(--reader-small-line-height) !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    break-inside: auto !important;
+  }
+
+  &:not(#reader-table-theme) :is(thead, tbody, tfoot, tr, th, td) {
+    border-color: var(--reader-border-color) !important;
+    background: transparent !important;
+  }
+
+  & :is(th, td) {
+    min-inline-size: 0 !important;
+    max-inline-size: 18rem !important;
+    padding: 0.4em 0.72em !important;
+    border: 1px solid var(--reader-border-color) !important;
+    vertical-align: top !important;
+    text-align: start;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    white-space: normal !important;
+    hyphens: auto !important;
+    line-height: inherit !important;
+  }
+
+  &:not(#reader-table-theme) th {
+    background: color-mix(in srgb, var(--reader-fg-color) 9%, var(--reader-panel-bg)) !important;
+    font-family: var(--reader-font-sans) !important;
+    font-weight: 650 !important;
+    overflow-wrap: break-word !important;
+    text-align: start !important;
+  }
+
+  & thead {
+    break-after: avoid !important;
+  }
+
+  & tr:not([data-reader-oversized-row]) {
+    break-inside: avoid !important;
+  }
+
+  & tr[data-reader-oversized-row] {
+    break-inside: auto !important;
+  }
+
+  &:not(#reader-table-theme) tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--reader-fg-color) 4%, transparent) !important;
+  }
+
+  & :is(th, td) > :first-child {
+    margin-block-start: 0 !important;
+  }
+
+  & :is(th, td) > :last-child {
+    margin-block-end: 0 !important;
+  }
+}
+
+:is(figcaption, caption, [data-reader-role~="caption"]) {
+  margin-inline: auto !important;
+  margin-block: 0.45em 0.75em !important;
+  text-align: center !important;
+  caption-side: bottom !important;
+
+  color: var(--reader-muted-color) !important;
+  -webkit-text-fill-color: var(--reader-muted-color) !important;
+
+  font-family: var(--reader-font-serif) !important;
+  line-height: 1.45 !important;
+  word-spacing: 0 !important;
+  text-wrap: balance !important;
+  opacity: 1 !important;
+}
+[data-reader-role~="caption"]:not(caption) { display: block !important; }
+caption {
+  display: table-caption !important;
+  break-before: avoid;
+}
+:is(figcaption, caption, [data-reader-role~="caption"]) :is(a, span, em, strong, b, i, small, cite, q, mark, abbr) {
+  color: inherit !important;
+  -webkit-text-fill-color: inherit !important;
+  font-family: inherit !important;
+  line-height: inherit !important;
+  letter-spacing: inherit !important;
+  word-spacing: inherit !important;
+  text-align: inherit !important;
+}
+
+:is(code, kbd, samp, tt):not(pre *):not(.hljs) {
+  display: inline !important;
+  vertical-align: 0.1em !important;
+
+  font-size: var(--reader-code-font-size) !important;
+  line-height: var(--reader-small-line-height) !important;
+
+  border-radius: 0.25em !important;
+  border: 1px solid var(--reader-border-color) !important;
+  background: var(--reader-panel-bg) !important;
+  padding: 0.08em 0.28em !important;
+  box-decoration-break: clone !important;
+}
+pre,
+.hljs {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: normal !important;
+
+  font-size: var(--reader-code-font-size) !important;
+  line-height: var(--reader-small-line-height) !important;
+
+  font-family: var(--reader-font-mono) !important;
+  max-inline-size: 100% !important;
+  margin-block: 1em !important;
+  padding: 0.9em 1em !important;
+  border: 1px solid var(--reader-border-color) !important;
+  border-radius: 0.35em !important;
+  background: var(--reader-panel-bg) !important;
+  overflow: visible !important;
+
+  break-inside: auto !important;
+
+  box-decoration-break: clone !important;
+}
+pre code,
+pre .hljs,
+.hljs code {
+  white-space: inherit !important;
+  overflow-wrap: inherit !important;
+  word-break: inherit !important;
+  break-inside: auto !important;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+::selection {
+  background-color: var(--reader-selection-color) !important;
+  color: var(--reader-fg-color) !important;
+  text-shadow: none !important;
+}
+body span:not(.highlight, .highlighted, .hilite) {
+  background: transparent !important;
+}
+body :is(mark, .highlight, .highlighted, .hilite) {
+  background: var(--reader-highlight-bg) !important;
+}
+body :is(mark, .highlight, .highlighted, .hilite),
+body :is(mark, .highlight, .highlighted, .hilite)
+  :where(:not(svg, svg *)) {
+  color: var(--reader-highlight-fg) !important;
+  -webkit-text-fill-color: var(--reader-highlight-fg) !important;
+  text-shadow: none !important;
+}
+.hljs {
+  display: block !important;
+  overflow-x: visible !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+.hljs * {
+  font-family: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+  -webkit-text-fill-color: currentColor !important;
+}
