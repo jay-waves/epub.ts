@@ -157,6 +157,18 @@
       text-align: center !important;
       white-space: nowrap !important;
     }
+    :is(pre, math[display="block" i], mjx-container.reader-math[display="true"],
+        div:has(> pre), figure:has(> pre)) {
+      --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 42%, transparent);
+      scrollbar-width: thin;
+      scrollbar-color: var(--reader-content-scroll-thumb) transparent;
+    }
+    @media (hover: hover) {
+      :is(pre, math[display="block" i], mjx-container.reader-math[display="true"],
+          div:has(> pre), figure:has(> pre)):hover {
+        --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 65%, transparent);
+      }
+    }
     mjx-container.reader-math > svg {
       display: inline-block !important;
       min-inline-size: 1px !important;

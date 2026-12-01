@@ -24,6 +24,8 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
   <math xmlns="${math}" display="block" id="deep"><mfrac linethickness="thick"><mi>a</mi><mrow>
     <mfrac linethickness="thin"><mi>b</mi><mfrac linethickness="0"><mi>c</mi><mi>d</mi></mfrac></mfrac>
   </mrow></mfrac></math>
+  <div id="code-scroll" style="overflow-x:auto"><pre style="min-width:900px">const total = a + b;</pre></div>
+  <math xmlns="${math}" display="block" id="wide"><mrow><mi>x</mi><mspace width="60em"/><mi>y</mi></mrow></math>
   <math xmlns="${math}" display="block" id="sizes"><mi>x</mi><mo>=</mo>
     <mtable>${cell(fraction)}</mtable><mo>+</mo>
     <mtable displaystyle="false">${cell(fraction)}</mtable><mo>+</mo>
@@ -75,6 +77,15 @@ try {
         const cases = rect(doc.querySelector('#cases > :is(math,mjx-container)'));
         const brace = doc.querySelector('#brace > mo');
         return {
+          scrollEnds: ['wide', 'code-scroll'].map(id => {
+            const el = doc.getElementById(id);
+            const end = el.scrollWidth - el.clientWidth;
+            el.scrollLeft = end;
+            const reached = end > 0 && Math.abs(el.scrollLeft - end) <= 1;
+            el.scrollLeft = 0;
+            const fits = end === 0 && el.localName === 'mjx-container';
+            return (reached || fits) && doc.defaultView.getComputedStyle(el).scrollbarWidth === 'thin';
+          }),
           aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
           brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
           wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
@@ -123,6 +134,7 @@ try {
       assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
       assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
+      assert.deepEqual(info.scrollEnds, [true, true]);
       assert.ok(info.aligned);
       if (!legacy) {
         const [a, b, c, d] = info.deep;
