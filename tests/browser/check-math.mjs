@@ -5,12 +5,12 @@ import { ZipFile } from 'yazl';
 const zip = new ZipFile();
 const math = 'http://www.w3.org/1998/Math/MathML';
 const labels = ['cool', 'surface', 'warm', 'highlight'];
-const splitLabel = word => `<msub><mi mathvariant="bold">c</mi><mi mathvariant="normal">${word[0]}</mi></msub>`
+const splitLabel = word => `<msub><mi mathvariant="bold">c</mi><mi style="font-family: Courier New !important" mathvariant="normal">${word[0]}</mi></msub>`
   + [...word.slice(1)].map(letter => `<mi>${letter}</mi>`).join('');
 const labelRows = labels.map(word => `<mtr><mtd><mrow>${splitLabel(word)}<mo>,</mo><mi>z</mi></mrow></mtd></mtr>`).join('');
 const fraction = '<mfrac><mi>x</mi><mi>y</mi></mfrac>';
 const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
-const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
+const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-family: monospace" mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
   <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
   <p class="equation" id="cases"><span class="label">(9.47)</span><math xmlns="${math}" display="block"><semantics><mrow>
@@ -92,6 +92,8 @@ try {
           },
           fontLoaded: [...doc.fonts].some(f => f.family.includes('New Computer Modern Math EPUB') && f.status === 'loaded'),
           font: doc.defaultView.getComputedStyle(inline).fontFamily,
+          subFonts: [...doc.querySelectorAll('p math msub > mi:nth-child(2), #labels msub > mi:nth-child(2)')]
+            .map(el => doc.defaultView.getComputedStyle(el).fontFamily),
           inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
           preserved: inline.querySelector('msub + mi')?.textContent === 'y',
           subscripts: [...doc.querySelectorAll('#labels msub, #labels [data-mml-node="msub"]')].map(script => {
@@ -118,6 +120,7 @@ try {
       assert.ok(info.fontLoaded && info.font.includes('New Computer Modern Math EPUB'));
       assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
       assert.equal(info.preserved, true);
+      assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
       assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
       assert.ok(info.aligned);

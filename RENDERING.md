@@ -48,6 +48,7 @@ explicitly upright single-letter subscript, adjacent single-letter identifiers
 extend the label up to an operator, space, group, or differently styled token.
 Inline math requires at least two continuation letters to preserve ambiguous
 products such as `x_i y`. Native MathML uses the bundled New Computer Modern Math font. Chapters with math request the font before initial measurement.
+Subscript tokens in native msub and msubsup use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
 Native Latin identifiers marked bold use the bundled font’s upright Unicode mathematical bold glyphs in the rendered document.
 Equation cells honor explicit left and right alignment; operators use MathML spacing.
 Native display equations use 108% of body size. Their tables inherit the surrounding

@@ -211,6 +211,18 @@ export function expandNativeMathFences(doc: Document) {
   }
 }
 
+export function applyMathSubscriptFont(doc: Document) {
+  // Set the family on the tokens: an EPUB can specify a code font on either
+  // the script row or its letters, including via an inline !important rule.
+  const subscript = "math :is(msub, msubsup) > :nth-child(2)";
+  const tokens = ":is(mi, mn, mo, mtext)";
+  for (const token of doc.querySelectorAll<MathMLElement>(`${subscript}${tokens}, ${subscript} ${tokens}`)) {
+    if (!token.closest('[mathvariant="monospace" i]')) {
+      token.style.setProperty("font-family", '"New Computer Modern Math EPUB", math', "important");
+    }
+  }
+}
+
 /** Select the font's upright mathematical bold Latin glyphs in native MathML. */
 export function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
