@@ -37,6 +37,8 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mtable displaystyle="false">${cell(fraction)}</mtable><mo>+</mo>
     <mfrac>${fraction}<msup><mi>y</mi><mn>2</mn></msup></mfrac>
   </math>
+  <math xmlns="${math}" display="block" id="derivative"><mfrac><mi>d</mi><mrow><mi mathvariant="italic">dt</mi></mrow></mfrac>
+    <mi>sin</mi><mi>t</mi></math>
   <math xmlns="${math}" display="block" id="vectors"><mtable>
     <mtr><mtd columnalign="right"><mi mathvariant="bold">𝐭</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">N</mi><mo>·</mo><mi mathvariant="bold">l</mi></mtd></mtr>
     <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
@@ -98,6 +100,7 @@ try {
           tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
           aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
           brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
+          derivative: [...doc.querySelectorAll('#derivative mi')].map(el => el.textContent),
           wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
           conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
             [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
@@ -158,6 +161,7 @@ try {
         assert.equal(info.tallFence, 'true');
         assert.equal(info.brace[0], "{");
         assert.ok(info.brace[1] >= 0.95);
+        assert.deepEqual(info.derivative, ['d', '𝑑𝑡', 'sin', 't']);
         assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
         assert.equal(info.conditionGaps.length, 2);
         assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));

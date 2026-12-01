@@ -238,6 +238,18 @@ export function applyMathSubscriptFont(doc: Document) {
   }
 }
 
+/** Native mi only auto-italicizes a single letter. Honor legacy explicit italics. */
+export function applyNativeMathItalics(doc: Document) {
+  for (const token of doc.querySelectorAll('math mi[mathvariant="italic" i]')) {
+    if (token.children.length || !/^\s*[A-Za-z]{2,}\s*$/u.test(token.textContent)) continue;
+    token.textContent = token.textContent.replace(/[A-Za-z]/g, letter => {
+      if (letter === "h") return "ℎ"; // Unicode's mathematical italic h is outside the alphabet range.
+      const code = letter.charCodeAt(0);
+      return String.fromCodePoint(code >= 97 ? 0x1D44E + code - 97 : 0x1D434 + code - 65);
+    });
+  }
+}
+
 /** Use ordinary Latin letters to select the regular upright mathematical glyphs. */
 export function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
