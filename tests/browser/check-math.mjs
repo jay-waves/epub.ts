@@ -23,7 +23,7 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi mathvariant="n
     <mfrac>${fraction}<msup><mi>y</mi><mn>2</mn></msup></mfrac>
   </math>
   <math xmlns="${math}" display="block" id="vectors"><mtable>
-    <mtr><mtd columnalign="right"><mi mathvariant="bold">l</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">m</mi><mo>·</mo><mi mathvariant="bold">v</mi></mtd></mtr>
+    <mtr><mtd columnalign="right"><mi mathvariant="bold">l</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">m</mi><mo>·</mo><mi mathvariant="bold">n</mi></mtd></mtr>
     <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
   </mtable></math>
   <math xmlns="${math}" display="block" id="labels"><mtable>${labelRows}
@@ -116,7 +116,7 @@ try {
         assert.ok(compact < table && nested < numerator && exponent < denominator);
         assert.ok(Math.abs(inline / text - 0.9) < 0.001);
         assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
-        assert.deepEqual(info.vectors, ['l', 'm', 'v'].map(letter => [letter, 'none', '700', 'normal']));
+        assert.deepEqual(info.vectors, ['𝐥', '𝐦', '𝐧'].map(letter => [letter, 'none', '400', 'normal']));
         assert.equal(info.equalsPositions.length, 2);
         assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
         assert.equal(info.display, 'block math');

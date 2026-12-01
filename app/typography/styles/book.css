@@ -79,6 +79,10 @@
       font-weight: bold !important;
       font-synthesis: weight !important;
     }
+    math mi[data-reader-math-bold] {
+      font-weight: normal !important;
+      font-synthesis: none !important;
+    }
     math mtd[columnalign="left" i] { text-align: left; }
     math mtd[columnalign="right" i] { text-align: right; }
     math:not([display="block" i]) {
