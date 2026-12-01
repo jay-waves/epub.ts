@@ -10,6 +10,13 @@ const splitLabel = word => `<msub><mi mathvariant="bold">c</mi><mi style="font-f
 const labelRows = labels.map(word => `<mtr><mtd><mrow>${splitLabel(word)}<mo>,</mo><mi>z</mi></mrow></mtd></mtr>`).join('');
 const fraction = '<mfrac><mi>x</mi><mi>y</mi></mfrac>';
 const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
+// Expected left and right gaps in mathematical units (18 per em).
+const operator = (text, gaps, attributes = '') => `<mo data-mu="${gaps}" ${attributes}>${text}</mo>`;
+const infix = (...args) => `<mrow><mi>i</mi>${operator(...args)}<mn>1</mn></mrow>`;
+const application = (name, argument, gaps, attributes) =>
+  `<mrow>${name}${operator('&#x2061;', gaps, attributes)}${argument}</mrow>`;
+const x = '<mi>x</mi>';
+const sin = '<mi>sin</mi>';
 const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-family: monospace" mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
   <math xmlns="${math}" display="block" id="vertex-set"><semantics><mrow>
     <mo stretchy="false">{</mo><msub><mi>v</mi><mn>0</mn></msub><mo>,</mo><msub><mi>v</mi><mn>1</mn></msub>
@@ -47,7 +54,29 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
   </mtable></math>
   <math xmlns="${math}" display="block" id="labels"><mtable>${labelRows}
-  <mtr><mtd><mrow><msub><mi>r</mi><mi>i</mi></msub><mi>n</mi></mrow></mtd></mtr></mtable></math>`;
+  <mtr><mtd><mrow><msub><mi>r</mi><mi>i</mi></msub><mi>n</mi></mrow></mtd></mtr></mtable></math>
+  <math xmlns="${math}" display="block">
+    ${infix('+', '4 4')}${infix('=', '5 5')}
+    <msubsup><mi>p</mi>${infix('+', '0 0')}${infix('−', '0 0')}</msubsup>
+    <munderover><mo>∑</mo>${infix('=', '0 0')}${infix(',', '0 0')}</munderover>
+    <mroot>${x}${infix('−', '0 0')}</mroot>
+    <msub>${x}<mstyle scriptlevel="0">${infix('+', '4 4')}</mstyle></msub>
+    <msub>${x}${infix('≤', '9 0', 'lspace="0.5em"')}</msub>
+  </math>
+  <p><math xmlns="${math}"><mfrac>${infix('=', '0 0')}<mn>2</mn></mfrac></math></p>
+  <math xmlns="${math}" display="block">
+    <mrow>${x}<mo>=</mo>${operator('−', '5 0')}${x}</mrow>
+    <mrow>${x}<mo>×</mo>${operator('±', '3 0')}${x}</mrow>
+    <mrow><mo>(</mo>${operator('−', '0 0')}${x}<mo>)</mo>${operator('−', '4 4')}${x}</mrow>
+    <mrow>${x}<mo>=</mo>${operator('−', '9 4', 'form="infix"')}${x}</mrow>
+  </math>
+  <math xmlns="${math}" display="block">
+    ${application(sin, x, '0 3')}${application('<msub><mi>log</mi><mn>2</mn></msub>', x, '0 3')}
+    ${application(sin, `<mrow><mo>(</mo>${x}<mo>)</mo></mrow>`, '0 0')}${application('<mi>f</mi>', x, '0 0')}
+    ${application(sin, x, '6 0', 'lspace="0.333333em"')}${application(sin, x, '0 0', 'rspace="0"')}
+    <mrow>${sin}${operator('&#x2062;', '0 0')}${x}</mrow>
+    <mrow>${sin}${operator('&#x2061;', '0 3')}${operator('−', '3 0')}${x}</mrow>
+  </math>`;
 for (const [name, contents] of Object.entries({
   'mimetype': 'application/epub+zip',
   'META-INF/container.xml': '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
@@ -92,6 +121,15 @@ try {
         const brace = doc.querySelector('#brace > mo');
         const set = doc.getElementById('vertex-set');
         return {
+          operatorGaps: [...doc.querySelectorAll('mo[data-mu]')].map(op => {
+            const mu = parseFloat(doc.defaultView.getComputedStyle(op).fontSize) / 18;
+            const { left, right } = rect(op);
+            return {
+              expression: op.parentElement.textContent.trim(),
+              actual: [(left - rect(op.previousElementSibling).right) / mu, (rect(op.nextElementSibling).left - right) / mu],
+              expected: op.getAttribute('data-mu').split(' ').map(Number),
+            };
+          }),
           setBox: [set.scrollWidth, set.clientWidth, set.scrollHeight, set.clientHeight, doc.defaultView.getComputedStyle(set).overflowY],
           scrollEnds: ['wide', 'code-scroll'].map(id => {
             const el = doc.getElementById(id);
@@ -155,6 +193,11 @@ try {
       assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
       assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
+      assert.equal(info.operatorGaps.length, legacy ? 1 : (body.match(/data-mu=/g) ?? []).length);
+      for (const { expression, actual, expected } of info.operatorGaps) {
+        assert.ok(actual.every((space, i) => Math.abs(space - expected[i]) < 0.3),
+          `${expression} gaps in mu: expected ${expected}, got ${actual}`);
+      }
       assert.deepEqual(info.scrollEnds, [true, true]);
       if (!legacy) {
         const [width, clientWidth, height, clientHeight, overflowY] = info.setBox;

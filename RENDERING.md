@@ -51,7 +51,11 @@ products such as `x_i y`. Native MathML uses the bundled New Computer Modern Mat
 Subscript tokens in native msub and msubsup use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
 Native multi-letter Latin identifiers explicitly marked italic use mathematical italic glyphs.
 Native Latin identifiers marked bold use upright New Computer Modern Math at regular weight on ordinary Latin letters.
-Equation cells honor explicit left and right alignment; operators use MathML spacing.
+Equation cells honor explicit left and right alignment. Native operators use MathML dictionary spacing at text and display size.
+Within smaller math styles, binary operators, relations, and punctuation between operands lose their automatic side spaces, as in TeX scripts.
+In a row, a sign after a relation, binary operator, punctuation, or opening delimiter takes prefix form.
+A multi-letter function name followed by an explicit ApplyFunction gets a thin space (one sixth of an em) before a bare operand.
+Fenced arguments keep their native spacing. Explicit operator forms and side spaces take precedence.
 Native display equations use 108% of body size and center in the available line width. They allow horizontal scrolling for wide expressions and reserve vertical space for glyph overhang. Their tables inherit the surrounding
 math style unless the book sets displaystyle. This keeps first-level fractions legible
 while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas use 100% of the surrounding text size before native fraction and script scaling.
