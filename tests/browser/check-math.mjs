@@ -11,6 +11,10 @@ const labelRows = labels.map(word => `<mtr><mtd><mrow>${splitLabel(word)}<mo>,</
 const fraction = '<mfrac><mi>x</mi><mi>y</mi></mfrac>';
 const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
 const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-family: monospace" mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
+  <math xmlns="${math}" display="block" id="vertex-set"><semantics><mrow>
+    <mo stretchy="false">{</mo><msub><mi>v</mi><mn>0</mn></msub><mo>,</mo><msub><mi>v</mi><mn>1</mn></msub>
+    <mo>,</mo><mo>.</mo><mo>.</mo><mo>.</mo><mo>,</mo><msub><mi>v</mi><mrow><mi>n</mi><mo>-</mo><mn>1</mn></mrow></msub>
+    <mo stretchy="false">}</mo><mo>,</mo></mrow></semantics></math>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
   <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
   <p class="equation" id="cases"><span class="label">(9.47)</span><math xmlns="${math}" display="block"><semantics><mrow>
@@ -78,7 +82,9 @@ try {
         const label = rect(doc.querySelector('#cases > .label'));
         const cases = rect(doc.querySelector('#cases > :is(math,mjx-container)'));
         const brace = doc.querySelector('#brace > mo');
+        const set = doc.getElementById('vertex-set');
         return {
+          setBox: [set.scrollWidth, set.clientWidth, set.scrollHeight, set.clientHeight, doc.defaultView.getComputedStyle(set).overflowY],
           scrollEnds: ['wide', 'code-scroll'].map(id => {
             const el = doc.getElementById(id);
             const end = el.scrollWidth - el.clientWidth;
@@ -139,6 +145,10 @@ try {
       assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
       assert.deepEqual(info.scrollEnds, [true, true]);
+      if (!legacy) {
+        const [width, clientWidth, height, clientHeight, overflowY] = info.setBox;
+        assert.deepEqual([width, height, overflowY], [clientWidth, clientHeight, 'hidden']);
+      }
       assert.ok(info.aligned);
       if (!legacy) {
         const [a, b, c, d] = info.deep;

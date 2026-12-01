@@ -51,7 +51,7 @@ products such as `x_i y`. Native MathML uses the bundled New Computer Modern Mat
 Subscript tokens in native msub and msubsup use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
 Native Latin identifiers marked bold use upright New Computer Modern Math at regular weight on ordinary Latin letters.
 Equation cells honor explicit left and right alignment; operators use MathML spacing.
-Native display equations use 108% of body size. Their tables inherit the surrounding
+Native display equations use 108% of body size and center in the available line width. They allow horizontal scrolling for wide expressions and reserve vertical space for glyph overhang. Their tables inherit the surrounding
 math style unless the book sets displaystyle. This keeps first-level fractions legible
 while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas
 with a top-level fraction use body size before the font scales their operands.

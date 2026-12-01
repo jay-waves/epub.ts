@@ -102,11 +102,12 @@
     math[display="block" i] {
       --reader-math-font-size: calc(var(--reader-font-size) * 1.08);
       display: block math !important;
-      inline-size: fit-content;
-      max-inline-size: 100%;
+      inline-size: 100%;
+      box-sizing: border-box;
       margin: 0.85em auto;
-      padding-block: 0.12em;
+      padding-block: 0.25em;
       overflow-x: auto;
+      overflow-y: hidden;
     }
     p.equation:has(> .label):has(> :is(math[display="block" i], mjx-container[display="true"])) {
       display: grid !important;
