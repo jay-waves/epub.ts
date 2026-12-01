@@ -52,7 +52,7 @@ Native Latin identifiers marked bold use the bundled font’s upright Unicode ma
 Equation cells honor explicit left and right alignment; operators use MathML spacing.
 Native display equations use 108% of body size. Their tables inherit the surrounding
 math style unless the book sets displaystyle. This keeps first-level fractions legible
-while nested fractions and scripts retain the font’s size hierarchy. Inline formulas
+while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas
 with a top-level fraction use body size before the font scales their operands.
 In display rows, words in mtext get a quarter-em gap against adjacent operands.
 Explicit spaces and operator spacing take precedence. Script and fraction slots keep

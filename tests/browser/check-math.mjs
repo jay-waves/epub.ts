@@ -21,6 +21,9 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi mathvariant="n
   <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
     <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
     <mfrac><mtext>total</mtext><mi>n</mi></mfrac></math>
+  <math xmlns="${math}" display="block" id="deep"><mfrac linethickness="thick"><mi>a</mi><mrow>
+    <mfrac linethickness="thin"><mi>b</mi><mfrac linethickness="0"><mi>c</mi><mi>d</mi></mfrac></mfrac>
+  </mrow></mfrac></math>
   <math xmlns="${math}" display="block" id="sizes"><mi>x</mi><mo>=</mo>
     <mtable>${cell(fraction)}</mtable><mo>+</mo>
     <mtable displaystyle="false">${cell(fraction)}</mtable><mo>+</mo>
@@ -78,6 +81,8 @@ try {
           conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
             [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
              rect(el.nextElementSibling.nextElementSibling).left - rect(el).right]),
+          deep: [...doc.querySelectorAll('#deep mi')].map(el => parseFloat(doc.defaultView.getComputedStyle(el).fontSize)),
+          rules: [...doc.querySelectorAll('#deep mfrac')].map(el => el.getAttribute('linethickness')),
           sizes: {
             text: size('p'), inline: size('p math mi'), inlineFraction: size('#inline-frac mi'),
             variable: size('#sizes > mi'), numerator: size('#equation mfrac > mi'),
@@ -117,6 +122,9 @@ try {
       assert.equal(info.svg, legacy);
       assert.ok(info.aligned);
       if (!legacy) {
+        const [a, b, c, d] = info.deep;
+        assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);
+        assert.deepEqual(info.rules, ['200%', '50%', '0']);
         assert.equal(info.brace[0], "{");
         assert.ok(info.brace[1] >= 0.95);
         assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);

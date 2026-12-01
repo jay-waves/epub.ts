@@ -173,6 +173,14 @@ export function normalizeTextSubscripts(doc: Document) {
   }
 }
 
+export function normalizeFractionRules(doc: Document) {
+  const thickness = new Map([["thin", "50%"], ["medium", "100%"], ["thick", "200%"]]);
+  for (const frac of doc.querySelectorAll("math mfrac[linethickness]")) {
+    const value = thickness.get(frac.getAttribute("linethickness")!.trim().toLowerCase());
+    if (value) frac.setAttribute("linethickness", value);
+  }
+}
+
 /** Expand legacy fences into operators supported by native MathML Core. */
 export function expandNativeMathFences(doc: Document) {
   for (const fence of doc.querySelectorAll("math mfenced")) {

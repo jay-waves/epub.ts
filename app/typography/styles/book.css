@@ -91,6 +91,10 @@
     math:not([display="block" i]):has(> mfrac, > mrow > mfrac) {
       --reader-math-font-size: var(--reader-font-size);
     }
+    /* A nested fraction takes one smaller step per level, including through rows. */
+    mfrac mfrac:not([displaystyle="true" i]) > :not([scriptlevel], [mathsize]) {
+      font-size: 88%;
+    }
     math[display="block" i] mtable:not([displaystyle]) {
       math-style: inherit;
     }
