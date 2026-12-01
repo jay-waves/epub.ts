@@ -219,14 +219,6 @@ export function compactMathFences(doc: Document) {
     if (left?.localName !== "mo" || right?.localName !== "mo") continue;
     const pair = left.textContent.trim() + right.textContent.trim();
     if (pair !== "()" && pair !== "[]") continue;
-    if (row.children.length === 3) {
-      let content = row.children[1];
-      while (content.localName === "mrow" && content.children.length === 1) content = content.children[0];
-      if (content.localName === "mtable") {
-        content.setAttribute("data-reader-matrix", "");
-        continue;
-      }
-    }
     if (row.querySelector(":not(mrow, mi, mn, mo), [minsize], [maxsize], [largeop], [mathsize], [style]")) continue;
     if ([...row.querySelectorAll("mo")].some(op => !/^[()[\]+−=.,·×/\-]$/u.test(op.textContent.trim()))) continue;
     left.setAttribute("stretchy", "false");

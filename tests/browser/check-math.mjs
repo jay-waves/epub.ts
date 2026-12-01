@@ -10,10 +10,6 @@ const splitLabel = word => `<msub><mi mathvariant="bold">c</mi><mi style="font-f
 const labelRows = labels.map(word => `<mtr><mtd><mrow>${splitLabel(word)}<mo>,</mo><mi>z</mi></mrow></mtd></mtr>`).join('');
 const fraction = '<mfrac><mi>x</mi><mi>y</mi></mfrac>';
 const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
-const matrix = rows => `<mfenced><mrow><mtable>${rows.map(row =>
-  `<mtr>${row.map(entry => `<mtd columnalign="right">${entry}</mtd>`).join('')}</mtr>`).join('')}</mtable></mrow></mfenced>`;
-const coefficients = [[1,0,0,0],[-3,3,0,0],[3,-6,3,0],[-1,3,-3,1]].map(row =>
-  row.map(n => `${n < 0 ? '<mo>−</mo>' : ''}<mn>${Math.abs(n)}</mn>`));
 const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-family: monospace" mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
   <math xmlns="${math}" display="block" id="vertex-set"><semantics><mrow>
     <mo stretchy="false">{</mo><msub><mi>v</mi><mn>0</mn></msub><mo>,</mo><msub><mi>v</mi><mn>1</mn></msub>
@@ -28,10 +24,6 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
   <p><math xmlns="${math}" id="inline-frac">${fraction}</math></p>
   <math xmlns="${math}" display="block" id="nested-fences"><mfenced><mfenced separators=""><mi>x</mi><mo>+</mo><mi>y</mi></mfenced></mfenced>
     <mo>+</mo><mfenced id="fraction-fence">${fraction}</mfenced></math>
-  <math xmlns="${math}" display="block" id="product">
-    ${matrix([['<mn>1</mn>', '<mi>t</mi>', '<msup><mi>t</mi><mn>2</mn></msup>', '<msup><mi>t</mi><mn>3</mn></msup>']])}
-    ${matrix(coefficients)}${matrix([0,1,2,3].map(i => [`<msub><mi>p</mi><mn>${i}</mn></msub>`]))}
-  </math>
   <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
     <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
     <mfrac><mtext>total</mtext><mi>n</mi></mfrac></math>
@@ -95,13 +87,6 @@ try {
         const set = doc.getElementById('vertex-set');
         return {
           setBox: [set.scrollWidth, set.clientWidth, set.scrollHeight, set.clientHeight, doc.defaultView.getComputedStyle(set).overflowY],
-          compactMatrices: [...doc.querySelectorAll('#product mtable[data-reader-matrix]')].map(table => {
-            const compact = rect(table);
-            table.removeAttribute('data-reader-matrix');
-            const original = rect(table);
-            table.setAttribute('data-reader-matrix', '');
-            return compact.width < original.width && compact.height < original.height;
-          }),
           scrollEnds: ['wide', 'code-scroll'].map(id => {
             const el = doc.getElementById(id);
             const end = el.scrollWidth - el.clientWidth;
@@ -174,7 +159,6 @@ try {
         assert.deepEqual(info.rules, ['200%', '50%', '0']);
         assert.deepEqual(info.compactFences, Array(4).fill('false'));
         assert.equal(info.tallFence, 'true');
-        assert.deepEqual(info.compactMatrices, [true, true, true]);
         assert.equal(info.brace[0], "{");
         assert.ok(info.brace[1] >= 0.95);
         assert.deepEqual(info.derivative, ['d', '𝑑𝑡', 'sin', 't']);
