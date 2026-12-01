@@ -8,10 +8,12 @@ import packageJson from "./package.json" with { type: "json" };
 const outputDir = "release/web";
 const browserTargets = ["chrome152", "edge152", "firefox154", "safari26", "ios26"];
 const builtAt = new Date().toISOString();
-const fontFiles = [
+const readerAssets = [
   "EBGaramond-VariableFont_wght.ttf",
   "EBGaramond-Italic-VariableFont_wght.ttf",
   "Monaspace Argon Var.woff2",
+  "STIXTwoMath-Regular.otf",
+  "STIXTwoMath-OFL.txt",
 ];
 
 export default defineConfig(({ command }) => ({
@@ -46,7 +48,7 @@ export default defineConfig(({ command }) => ({
           `${JSON.stringify({ builtAt, version: packageJson.version })}\n`,
         );
         cpSync(resolve(import.meta.dirname, "assets/logo.png"), resolve(resolvedOutputDir, "logo.png"));
-        for (const filename of fontFiles) {
+        for (const filename of readerAssets) {
           cpSync(resolve(import.meta.dirname, "public", filename), resolve(resolvedOutputDir, filename));
         }
       },

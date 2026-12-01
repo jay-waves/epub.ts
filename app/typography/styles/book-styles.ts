@@ -117,6 +117,11 @@ const READER_CODE_HIGHLIGHT_THEMES: Record<TypographyThemeId, string> = {
 
 const READER_BOOK_FOUNDATION_STYLES = `
   @font-face {
+    font-family: "STIX Two Math EPUB";
+    src: url("${readerProfile.mathFontUrl}") format("opentype");
+    font-display: swap;
+  }
+  @font-face {
     font-family: "${READER_LATIN_FONT_FAMILY}";
     src: url("${READER_LATIN_FONT_URL}") format("${READER_LATIN_FONT_FORMAT}");
     font-weight: 400 800;

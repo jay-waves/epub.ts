@@ -401,10 +401,12 @@ async function applyReaderSettings(settings: Partial<ReaderSettings> | undefined
 
 async function mountView() {
   const view = await createView();
+  const mathRenderer = new URLSearchParams(window.location.search).get("math") === "mathjax" ? "mathjax" : "native";
   view.enhanceRenderedDocument = (doc, _index, signal, mode) =>
     prepareTypography(doc, {
       fontQueries: getReaderFontQueries(readerSettings.fontSize),
       language: view.book?.metadata?.language,
+      mathRenderer,
       paginated: mode === "paginated",
       reflowable: mode !== "fixed",
       signal,

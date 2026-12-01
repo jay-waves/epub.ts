@@ -34,6 +34,7 @@ export interface ReaderProfile {
   readonly latinFontFormat: string;
   readonly latinItalicFontUrl: string;
   readonly latinItalicFontFormat: string;
+  readonly mathFontUrl: string;
   readonly monoFontUrl: string;
   readonly monoFontFormat: string;
   readonly monoFontWeight: string;

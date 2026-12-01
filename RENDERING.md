@@ -41,9 +41,12 @@ scheduled expansion, and releases document references.
 
 Typography derives direction from the document language, using book metadata as a
 fallback. Fixed documents retain their publisher layout. Reflowable preparation
-starts font loading, conditionally loads MathJax and highlight.js, applies font mapping,
+starts font loading, conditionally loads highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
-Each frame runs the preparation pipeline once. Math and code enhancement can
+Native MathML retains the publication’s expression tree and uses the bundled STIX
+Two Math font. Chapters with math request the font before initial measurement.
+The optional MathJax path converts display equations to SVG and preserves their
+fragment IDs. Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed
 highlighting leaves original content intact. The image preparation pass marks zoom
 targets before Reader binds a document-level click handler. Fonts and

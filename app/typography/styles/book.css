@@ -64,55 +64,27 @@
       font-family: var(--reader-font-sans) !important;
     }
     math {
-      font-family: math !important;
+      font-family: "STIX Two Math EPUB", math !important;
       font-size: var(--reader-math-font-size) !important;
       font-size-adjust: none !important;
       font-synthesis: none !important;
-    }
-    math :is(mi, mn, mo, mtext) {
-      padding-inline: 0.03em !important;
-      letter-spacing: 0.015em !important;
-    }
-    math:not([display="block"]) {
-      display: inline-block !important;
-      max-inline-size: none !important;
-      white-space: nowrap !important;
-      overflow-wrap: normal !important;
-      word-break: normal !important;
-      hyphens: none !important;
+      letter-spacing: normal !important;
+      word-spacing: normal !important;
+      text-indent: 0 !important;
       break-inside: avoid !important;
     }
-    math[display="block"] {
-      display: block !important;
-      inline-size: fit-content !important;
-      width: fit-content !important;
-      max-inline-size: 100% !important;
-      max-width: 100% !important;
-      margin-block: 1.15em !important;
-      margin-inline: auto !important;
-      padding-block: 0.2em !important;
-      overflow-x: auto !important;
-      overflow-y: hidden !important;
-      text-align: center !important;
-      break-inside: avoid !important;
+    math:not([display="block" i]) {
+      display: inline math !important;
     }
-    math :is(
-      mi[data-reader-math-latin="true"],
-      mtext[data-reader-math-text="true"],
-      mo[data-reader-math-text="true"]
-    ) {
-      font-synthesis: none !important;
-      font-weight: 400 !important;
-    }
-    math mi[data-reader-math-style="italic"] {
-      font-style: italic !important;
-    }
-    math mi[data-reader-math-style="normal"],
-    math :is(mtext, mo)[data-reader-math-text="true"] {
-      font-style: normal !important;
-    }
-    math mi[data-reader-math-weight="semibold"] {
-      font-weight: 600 !important;
+    math[display="block" i] {
+      --reader-math-font-size: var(--reader-font-size);
+      display: block math !important;
+      math-style: normal;
+      inline-size: fit-content;
+      max-inline-size: 100%;
+      margin: 0.85em auto;
+      padding-block: 0.12em;
+      overflow-x: auto;
     }
     mjx-container.reader-math {
       font-size: var(--reader-math-font-size) !important;

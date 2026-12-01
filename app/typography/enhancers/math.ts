@@ -50,7 +50,7 @@ export async function renderMathDocument(
   normalizeLatinMathIdentifiers(doc);
   normalizeMathTextSpacing(doc);
 
-  const formulas = doc.querySelectorAll<MathMLElement>('math[display="block"]');
+  const formulas = doc.querySelectorAll<MathMLElement>('math[display="block" i]');
   if (!formulas.length) return;
 
   let renderer: MathJaxSvgRenderer;
@@ -127,7 +127,7 @@ function parseMathContainer(doc: Document, markup: string) {
 }
 
 function normalizeMathTextSpacing(doc: Document) {
-  for (const text of doc.querySelectorAll('math[display="block"] mtext')) {
+  for (const text of doc.querySelectorAll('math[display="block" i] mtext')) {
     const value = text.textContent ?? "";
     if (!value.trim()) continue;
 
@@ -158,7 +158,7 @@ function createMathSpace(doc: Document) {
 }
 
 function normalizeTextSubscripts(doc: Document) {
-  for (const script of doc.querySelectorAll("math msub")) {
+  for (const script of doc.querySelectorAll('math[display="block" i] msub')) {
     const subscript = script.children[1];
     if (!isSingleLetterTextSubscript(subscript)) continue;
 
@@ -181,7 +181,7 @@ function normalizeTextSubscripts(doc: Document) {
 }
 
 function normalizeLatinMathIdentifiers(doc: Document) {
-  for (const identifier of doc.querySelectorAll("math mi")) {
+  for (const identifier of doc.querySelectorAll('math[display="block" i] mi')) {
     const text = identifier.textContent?.trim() ?? "";
     if (!/^[A-Za-z]+$/u.test(text)) continue;
 
@@ -197,7 +197,7 @@ function normalizeLatinMathIdentifiers(doc: Document) {
     }
   }
 
-  for (const token of doc.querySelectorAll("math mtext, math mo")) {
+  for (const token of doc.querySelectorAll('math[display="block" i] :is(mtext, mo)')) {
     const text = token.textContent?.trim() ?? "";
     if (/^[A-Za-z]{2,}$/u.test(text)) token.setAttribute("data-reader-math-text", "true");
   }
@@ -219,6 +219,7 @@ function isSingleLetter(value: string | null) {
 
 function decorateMathContainer(container: Element, formula: MathMLElement) {
   container.classList.add("reader-math");
+  if (formula.id) container.id = formula.id;
   const altText = formula.getAttribute("alttext")?.trim();
   if (!altText) return;
 

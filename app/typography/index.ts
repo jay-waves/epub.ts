@@ -17,6 +17,7 @@ function normalizeInlineText(value: string) {
 export async function prepareTypography(doc: Document, options: {
   fontQueries: string[];
   language?: string | string[];
+  mathRenderer?: "native" | "mathjax";
   paginated: boolean;
   reflowable: boolean;
   signal: AbortSignal;
@@ -27,8 +28,11 @@ export async function prepareTypography(doc: Document, options: {
 
   if (!options.reflowable || !doc.body) return;
 
-  const fontsReady = loadDocumentFonts(doc, options.fontQueries);
-  const mathReady = doc.querySelector('math[display="block"]')
+  const queries = doc.querySelector("math")
+    ? [...options.fontQueries, '1em "STIX Two Math EPUB"']
+    : options.fontQueries;
+  const fontsReady = loadDocumentFonts(doc, queries);
+  const mathReady = options.mathRenderer === "mathjax" && doc.querySelector('math[display="block" i]')
     ? prepareMathRenderer()
     : null;
   const codeBlocks = doc.querySelectorAll<HTMLElement>("pre");
@@ -54,7 +58,7 @@ export async function prepareTypography(doc: Document, options: {
   if (options.signal.aborted) return;
 
   await Promise.all([
-    renderMathDocument(doc, options.signal, mathReady ?? undefined),
+    mathReady && renderMathDocument(doc, options.signal, mathReady),
     highlighting,
   ]);
 }

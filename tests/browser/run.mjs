@@ -5,6 +5,7 @@ const suites = {
   smoke: ['navigation'],
   reading: ['navigation', 'search'],
   ui: ['popovers'],
+  formulas: ['math'],
 };
 const requested = process.argv.slice(2);
 if (requested.includes('--list')) {
