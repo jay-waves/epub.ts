@@ -1,3 +1,4 @@
+import { getFrameGeometry, toViewportPoint } from "../renderer/shared/flow-geometry";
 import type { Content, ReaderView, ResolvedNavigationTarget } from "../renderer";
 import {
   consumeReaderEvent,
@@ -148,11 +149,8 @@ export function createInteractions(options: InteractionOptions) {
       const media = eventTargetElement(event.target)?.closest("img, svg");
       consumeReaderEvent(event, "stop");
       if (media && media !== content.overlay?.element) {
-        const frame = doc.defaultView?.frameElement?.getBoundingClientRect();
-        openMediaContext(media,
-          frame ? frame.left + event.clientX : event.clientX,
-          frame ? frame.top + event.clientY : event.clientY,
-          options.updateUi);
+        const point = toViewportPoint(getFrameGeometry(doc), { x: event.clientX, y: event.clientY });
+        openMediaContext(media, point.x, point.y, options.updateUi);
         return;
       }
       options.openContentMenu(event, content, "content");

@@ -29,6 +29,8 @@ export interface ReflowableRenderer extends RendererBase {
   readonly end: number;
   readonly start: number;
   readonly viewSize: number;
+  readonly scrollProp: "scrollLeft" | "scrollTop";
+  readonly reversed: boolean;
   cancelNavigation(): void;
   capturePosition(): void;
   panBy(dx: number, dy: number): void;

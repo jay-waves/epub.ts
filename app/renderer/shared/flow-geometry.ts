@@ -20,3 +20,20 @@ export function getFrameGeometry(doc: Document) {
     scaleY: rect.height / Math.max(1, frame.offsetHeight),
   };
 }
+
+type FrameGeometry = ReturnType<typeof getFrameGeometry>;
+type ClientPoint = { x: number; y: number };
+
+export function toViewportPoint(frame: FrameGeometry, point: ClientPoint): ClientPoint {
+  return frame ? {
+    x: frame.rect.left + point.x * frame.scaleX,
+    y: frame.rect.top + point.y * frame.scaleY,
+  } : point;
+}
+
+export function toDocumentPoint(frame: FrameGeometry, point: ClientPoint): ClientPoint {
+  return frame && frame.scaleX && frame.scaleY ? {
+    x: (point.x - frame.rect.left) / frame.scaleX,
+    y: (point.y - frame.rect.top) / frame.scaleY,
+  } : point;
+}

@@ -45,3 +45,12 @@ test("an offscreen frame cannot supply a reading anchor", () => {
   assert.equal(coordinator.readingRange(doc, 40), undefined);
   assert.deepEqual(points, []);
 });
+
+test("an anchor in vertical writing is projected from the appropriate scaled frame edge", () => {
+  const { coordinator, doc } = fixture();
+  const rect = { left: 60, right: 100 } as DOMRect;
+  assert.deepEqual(coordinator.anchorTarget(doc, rect, 40, "vertical-lr"),
+    { offset: 80, visible: true });
+  assert.deepEqual(coordinator.anchorTarget(doc, rect, 40, "vertical-rl"),
+    { offset: 560, visible: true });
+});

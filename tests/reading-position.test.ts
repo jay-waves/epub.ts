@@ -14,6 +14,28 @@ import {
   uncollapseRange,
 } from "../app/renderer/shared/navigation.ts";
 
+import { SectionIndex, TocIndex } from "../app/reader/location.ts";
+
+test("progress at chapter boundaries skips non-linear entries and stays in the final chapter near 100%", () => {
+  const index = new SectionIndex([{ size: 10 }, { linear: "no" }, { size: 10 }], 1, 1);
+  assert.deepEqual(index.at(0.5), [2, 0]);
+  const nearEnd = 1 - Number.EPSILON / 2;
+  const [chapter, fraction] = index.at(nearEnd);
+  assert.equal(chapter, 2);
+  assert.ok(fraction > 0.99 && fraction < 1);
+});
+
+test("an unlisted chapter inherits the last heading from the previous listed chapter", () => {
+  const first = { href: "one#top" };
+  const second = { href: "one#next" };
+  const toc = new TocIndex([first, second], ["one", "two"], href => {
+    const [path, fragment] = href!.split("#");
+    return [path!, fragment];
+  }, () => { throw new Error("Tried to resolve a different chapter's fragment"); });
+  assert.equal(toc.get(1), second);
+  assert.equal(toc.get(1, {} as Range), second);
+});
+
 test("normalizes every reading position to a section fraction", () => {
   assert.equal(clampFraction(-0.5), 0);
   assert.equal(clampFraction(1.5), 1);
@@ -87,11 +109,13 @@ test("transfers layout modes by CFI with the current section fraction as fallbac
     : undefined;
 
   const position = { index: 3, fraction: 0.6 };
-  assert.deepEqual(resolveSemanticTarget(position, "epubcfi(/6/8)", resolve), {
-    index: 3,
-    anchor,
-  });
   const fallback = { index: 3, anchor: fractionAnchor(0.6) };
+  const transferred = resolveSemanticTarget(position, "epubcfi(/6/8)", resolve);
+  assert.deepEqual(resolveSectionAnchor(transferred.anchor, {} as Document), fallback.anchor);
+  const element = {} as Element;
+  const resolved = resolveSemanticTarget(position, "valid", () => ({ index: 3, anchor: () => element }));
+  assert.equal(resolveSectionAnchor(resolved.anchor, {} as Document), element);
+  assert.deepEqual(resolveSemanticTarget(position, "wrong-section", () => ({ index: 2, anchor })), fallback);
   assert.deepEqual(resolveSemanticTarget(position, "invalid", resolve), fallback);
   assert.deepEqual(resolveSemanticTarget(position, undefined, resolve), fallback);
 });

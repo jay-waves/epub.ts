@@ -4,7 +4,7 @@ import { prepareMathRenderer, renderMathDocument } from "./enhancers/math";
 import { preservePublisherFontScale } from "./enhancers/font-scaling";
 import { prepareImages } from "./enhancers/images";
 import { getEpubType, markReaderSemantics } from "./enhancers/semantics";
-import { enhanceTypography } from "./enhancers/typography";
+import { enhanceTypography, getElementLanguage } from "./enhancers/typography";
 import { enhanceTables } from "./enhancers/tables";
 
 export { clearMathCache } from "./enhancers/math";
@@ -60,23 +60,21 @@ export async function prepareTypography(doc: Document, options: {
 }
 
 function applyDocumentLanguage(doc: Document, language?: string | string[]) {
-  const requested = typeof language === "string"
-    ? [language]
-    : Array.isArray(language)
-      ? language.filter((value): value is string => typeof value === "string")
-      : [];
-  if (!requested.length) return;
+  const root = doc.documentElement;
+  const declared = getElementLanguage(root);
+  const requested = declared || language;
+  if (!requested) return;
 
   try {
     const canonical = Intl.getCanonicalLocales(requested)[0];
     if (!canonical) return;
     const locale = new Intl.Locale(canonical);
-    doc.documentElement.lang ||= canonical;
+    if (!declared) root.setAttribute("lang", canonical);
     if (!["zh", "ja", "ko"].includes(locale.language)) {
       const { direction } = (locale as Intl.Locale & {
         getTextInfo(): { direction: "ltr" | "rtl" };
       }).getTextInfo();
-      doc.documentElement.dir ||= direction;
+      if (!root.hasAttribute("dir")) root.setAttribute("dir", direction);
     }
   } catch (error) {
     console.warn("Could not apply the publication language.", error);
@@ -110,7 +108,6 @@ function trimTrailingWhitespace(block: HTMLElement) {
     }
     target.removeChild(lastTextNode);
   }
-
 }
 
 function isNoteref(anchor: HTMLAnchorElement) {

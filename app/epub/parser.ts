@@ -146,6 +146,17 @@ const resolveURL = (url: string, relativeTo: string) => {
 
 const isExternal = (uri: string) => /^(?!blob)\w+:/i.test(uri)
 
+// A failed rewrite releases its dependency links. Finish sibling rewrites first
+// so a late result cannot attach a child to an already discarded parent.
+async function finishRewrites<T>(tasks: Array<T | Promise<T>>) {
+    try {
+        return await Promise.all(tasks)
+    } catch (error) {
+        await Promise.allSettled(tasks)
+        throw error
+    }
+}
+
 const replaceAsync = async (value: string, regex: RegExp, replace: ReplaceCallback) => {
     const matcher = new RegExp(regex.source, regex.flags)
     const matches: Array<{ end: number, start: number, value: string | Promise<string | null> }> = []
@@ -158,7 +169,8 @@ const replaceAsync = async (value: string, regex: RegExp, replace: ReplaceCallba
         })
         if (!regex.global || match[0] === '') break
     }
-    const replacements = await Promise.all(matches.map(item => item.value))
+    if (!matches.length) return value
+    const replacements = await finishRewrites(matches.map(item => item.value))
     let cursor = 0
     return matches.reduce((result, item, index) => {
         const next = result + value.slice(cursor, item.start) + (replacements[index] ?? '')
@@ -713,8 +725,8 @@ class Loader {
             if (value != null) el.setAttribute(attr,
                 await this.loadHref(value, href))
         }
-        await Promise.all([
-            ...Array.from(doc.querySelectorAll('link[href]'), el => replace(el, 'href')),
+        await finishRewrites([
+            ...Array.from(doc.querySelectorAll('link[href], svg [href]:not(a)'), el => replace(el, 'href')),
             ...Array.from(doc.querySelectorAll('[src]'), el => replace(el, 'src')),
             ...Array.from(doc.querySelectorAll('[poster]'), el => replace(el, 'poster')),
             ...Array.from(doc.querySelectorAll('object[data]'), el => replace(el, 'data')),
@@ -731,7 +743,7 @@ class Loader {
                 if (el.textContent) el.textContent =
                     await this.replaceCSS(el.textContent, href)
             }),
-            ...Array.from(doc.querySelectorAll('[style]'), async el =>
+            ...Array.from(doc.querySelectorAll('[style*="url(" i], [style*="@import" i]'), async el =>
                 el.setAttribute('style',
                     await this.replaceCSS(el.getAttribute('style') ?? '', href))),
         ])
@@ -749,10 +761,8 @@ class Loader {
             (_, url) => this.loadHref(url, href)
                 .then(url => `@import "${url}"`))
     }
-    async loadSection(item: ManifestItem) {
-        const url = await this.loadItem(item)
-        if (url) this.#cache.pin(item.href)
-        return url
+    loadSection(item: ManifestItem) {
+        return this.#cache.acquire(item.href, () => this.loadItem(item))
     }
     unloadSection(item: ManifestItem) {
         this.#cache.release(item.href)

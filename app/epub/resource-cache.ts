@@ -10,7 +10,6 @@ type CacheEntry = {
     url: string
     bytes: number
     parents: Set<string>
-    pins: number
     used: number
 }
 
@@ -21,6 +20,7 @@ type ResourceCacheOptions = {
 
 export class ResourceCache {
     #entries = new Map<string, CacheEntry>()
+    #pins = new Map<string, number>()
     #children = new Map<string, Set<string>>()
     #totalBytes = 0
     #clock = 0
@@ -48,7 +48,6 @@ export class ResourceCache {
             url: URL.createObjectURL(blob),
             bytes: blob.size,
             parents: new Set<string>(),
-            pins: 0,
             used: ++this.#clock,
         }
         this.#entries.set(href, entry)
@@ -68,19 +67,27 @@ export class ResourceCache {
         else this.#children.set(parent, new Set([child]))
     }
 
-    pin(href: string) {
-        const entry = this.#entries.get(href)
-        if (!entry) return
-        entry.pins++
-        entry.used = ++this.#clock
-        this.#trim()
+    async acquire(href: string, load: () => Promise<string | null>) {
+        // Reserve before awaiting. Another section can finish and trim the cache
+        // between publication of a URL and delivery to its caller.
+        this.#pins.set(href, (this.#pins.get(href) ?? 0) + 1)
+        let url: string | null = null
+        try {
+            url = await load()
+            return url
+        } finally {
+            if (url) this.#trim()
+            else this.release(href)
+        }
     }
 
     release(href: string) {
+        const pins = this.#pins.get(href)
+        if (!pins) return
+        if (pins === 1) this.#pins.delete(href)
+        else this.#pins.set(href, pins - 1)
         const entry = this.#entries.get(href)
-        if (!entry) return
-        entry.pins = Math.max(0, entry.pins - 1)
-        entry.used = ++this.#clock
+        if (entry) entry.used = ++this.#clock
         this.#trim()
     }
 
@@ -95,6 +102,7 @@ export class ResourceCache {
     clear() {
         for (const { url } of this.#entries.values()) URL.revokeObjectURL(url)
         this.#entries.clear()
+        this.#pins.clear()
         this.#children.clear()
         this.#totalBytes = 0
     }
@@ -113,7 +121,7 @@ export class ResourceCache {
         let candidate: string | null = null
         let oldest = Infinity
         for (const [href, entry] of this.#entries) {
-            if (entry.pins || entry.parents.size || entry.used >= oldest) continue
+            if (this.#pins.has(href) || entry.parents.size || entry.used >= oldest) continue
             candidate = href
             oldest = entry.used
         }

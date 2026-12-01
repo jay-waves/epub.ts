@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { saveReadingPosition } from '../app/reader/storage.ts';
 import { BookSaveState } from '../app/reader/save-state.ts';
 const deferred = () => { let resolve; const promise = new Promise(r => resolve = r); return { promise, resolve }; };
 test('save preserves edits during IO and coalesces repeated requests', async () => {
@@ -31,4 +32,17 @@ test('cancellation and failure retain dirty state and permit retry', async () =>
   const saved = state.save(() => { prepared = true; return Promise.resolve(true); }, async () => true);
   assert.equal(prepared, true, 'permission preparation starts synchronously');
   await saved; assert.equal(state.dirty, false);
+});
+
+test('queued position writes snapshot the CFI and progress before waiting for storage', async () => {
+  const gate = deferred();
+  let saved;
+  const metadata = { read: () => gate.promise, write: (_key, value) => { saved = value; } };
+  const location = { cfi: 'start', fraction: 0.25 };
+  const write = saveReadingPosition({ key: 'book', metadata }, location);
+  location.cfi = 'later';
+  location.fraction = 0.75;
+  gate.resolve({ settings: { layoutMode: 'scrolled' } });
+  await write;
+  assert.deepEqual(saved, { cfi: 'start', fraction: 0.25, settings: { layoutMode: 'scrolled' } });
 });

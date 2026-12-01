@@ -5,16 +5,13 @@ import type { ReadingDirection, StepDirection } from "./model";
 import type { ReaderView } from "../renderer";
 import type { Navigation } from "./navigation";
 import { KineticScroller } from "./kinetic-scroller";
-import { PointerMotion } from "./pointer-motion";
+import { bindPointerInput } from "./pointer-input";
 import type { ReaderCommand } from "./ui/model";
 import {
-  claimReaderPointer,
   consumeReaderEvent,
-  consumeReaderPointerClaim,
   resolveReaderPointerIntent,
 } from "./interaction-arbiter";
 import { installMousePageGesture } from "./mouse-page-gesture";
-import { getReaderTapRegion } from "./tap-region";
 
 const SCROLL_KEY_DISTANCE_RATIO = 0.48;
 const SECTION_EDGE_EPSILON = 2;
@@ -23,13 +20,6 @@ const WHEEL_SCROLL_GAIN = 1.4;
 const WHEEL_SWIPE_AXIS_RATIO = 1.35;
 const WHEEL_SWIPE_MIN_DISTANCE = 42;
 const WHEEL_SWIPE_MIN_VELOCITY = 0.32;
-const TOUCH_PAN_THRESHOLD_PX = 8;
-const TOUCH_LONG_PRESS_DELAY_MS = 500;
-const TOUCH_AXIS_RATIO = 1.2;
-// A double-click selects a word only after its second click. Keep a content
-// click pending long enough for that selection to win over page turning.
-const DOUBLE_CLICK_DELAY_MS = 150;
-
 const STEP_COMMANDS = {
   left: "step-left",
   right: "step-right",
@@ -73,6 +63,7 @@ export function createViewerInput(options: ViewerInputOptions) {
   let wheelBoundaryDirection: ReadingDirection | null = null;
   let progressPrefix = "";
   let wheelActive = false;
+  let bindingRevision = 0;
   const dispatchStep = (direction: StepDirection) => options.dispatchCommand(STEP_COMMANDS[direction]);
 
   const clearWheelBoundary = () => {
@@ -87,10 +78,11 @@ export function createViewerInput(options: ViewerInputOptions) {
     wheelBoundaryDirection = direction;
     options.onChapterBoundary(direction, true);
     const navigation = options.getNavigation();
+    const revision = bindingRevision;
     const crossing = direction < 0 ? navigation?.prev(distance) : navigation?.next(distance);
     void Promise.resolve(crossing)
       .catch((error) => console.warn("Failed to cross reader chapter boundary.", error))
-      .finally(clearWheelBoundary);
+      .finally(() => { if (revision === bindingRevision) clearWheelBoundary(); });
   };
 
   const getSectionScrollMetrics = () => {
@@ -188,6 +180,10 @@ export function createViewerInput(options: ViewerInputOptions) {
 
   const handleKeyDown = (event: KeyboardEvent) => {
     inertia.stop();
+    if (event.isComposing) {
+      progressPrefix = "";
+      return;
+    }
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.key === ",") {
       progressPrefix = "";
       consumeReaderEvent(event);
@@ -233,19 +229,21 @@ export function createViewerInput(options: ViewerInputOptions) {
       progressPrefix = "";
       return;
     }
-    if (event.repeat) return consumeReaderEvent(event);
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      progressPrefix = "";
+      return;
+    }
 
     // Keep the prefix while Shift is pressed to produce the confirming uppercase G.
     if (event.key === "Shift") return;
 
-    const hasCommandModifiers = event.altKey || event.ctrlKey || event.metaKey;
-    if (!hasCommandModifiers && /^\d$/.test(event.key)) {
+    if (/^\d$/.test(event.key)) {
       consumeReaderEvent(event);
-      progressPrefix += event.key;
+      if (!event.repeat) progressPrefix += event.key;
       return;
     }
 
-    if (!hasCommandModifiers && event.key === "G" && progressPrefix) {
+    if (event.key === "G" && progressPrefix) {
       const percentage = Number(progressPrefix);
       progressPrefix = "";
       consumeReaderEvent(event);
@@ -285,313 +283,12 @@ export function createViewerInput(options: ViewerInputOptions) {
     }
     if (!command) return;
     consumeReaderEvent(event);
-    options.dispatchCommand(command);
+    if (!event.repeat) options.dispatchCommand(command);
   };
 
-  const readerPoint = (sourceDocument: Document, clientX: number, clientY: number) => {
-    const frame = sourceDocument.defaultView?.frameElement;
-    const frameRect = frame?.nodeType === Node.ELEMENT_NODE
-      ? (frame as Element).getBoundingClientRect()
-      : null;
-    const viewRect = options.getView()?.getBoundingClientRect();
-    if (!viewRect?.width || !viewRect.height) return null;
-    return {
-      height: viewRect.height,
-      width: viewRect.width,
-      x: (frameRect?.left ?? 0) + clientX - viewRect.left,
-      y: (frameRect?.top ?? 0) + clientY - viewRect.top,
-    };
-  };
-
-  const tapRegion = (sourceDocument: Document, clientX: number, clientY: number) => {
-    const point = readerPoint(sourceDocument, clientX, clientY);
-    if (!point) return null;
-    if (point.y < 0 || point.y > point.height) return null;
-    return getReaderTapRegion(point.x, point.width);
-  };
-
-  const bindPointerInput = (target: EventTarget, sourceDocument: Document) => {
-    type PointerSession = {
-      claimEvent: PointerEvent;
-      longPressTimer?: number;
-      motion: PointerMotion;
-      selecting: boolean;
-    };
-    const events = new AbortController();
-    const targetWindow = sourceDocument.defaultView ?? window;
-    let session: PointerSession | null = null;
-    let mouseSelection: {
-      claimEvent: PointerEvent;
-      pointerId: number;
-      startX: number;
-      startY: number;
-      moved: boolean;
-    } | null = null;
-    let suppressMouseClick = false;
-    let suppressMouseClickTimer: number | undefined;
-    let suppressSecondaryClickTimer: number | undefined;
-    let pendingMouseClick: { event: MouseEvent; region: "left" | "right" } | null = null;
-    let pendingMouseClickTimer: number | undefined;
-    const clearPendingMouseClick = () => {
-      if (pendingMouseClickTimer !== undefined) window.clearTimeout(pendingMouseClickTimer);
-      pendingMouseClickTimer = undefined;
-      pendingMouseClick = null;
-    };
-    const turnPendingMouseClick = () => {
-      const pending = pendingMouseClick;
-      clearPendingMouseClick();
-      if (!pending || !canTurnPage()) return;
-      const selection = sourceDocument.defaultView?.getSelection();
-      if (selection && !selection.isCollapsed) return;
-      consumeReaderEvent(pending.event, "stop");
-      dispatchStep(pending.region);
-    };
-    const clickHitsSelectableText = (event: MouseEvent) => {
-      const pointDocument = sourceDocument as Document & {
-        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node } | null;
-        caretRangeFromPoint?: (x: number, y: number) => Range | null;
-      };
-      const range = pointDocument.caretRangeFromPoint?.(event.clientX, event.clientY);
-      const node = range?.startContainer
-        ?? pointDocument.caretPositionFromPoint?.(event.clientX, event.clientY)?.offsetNode;
-      if (!node || node.nodeType !== 3 || !node.textContent?.trim()) return false;
-      const parent = node.parentElement;
-      return Boolean(parent && sourceDocument.defaultView?.getComputedStyle(parent).userSelect !== "none");
-    };
-    const queueMouseClick = (event: MouseEvent, region: "left" | "right") => {
-      if (pendingMouseClick) turnPendingMouseClick();
-      pendingMouseClick = { event, region };
-      pendingMouseClickTimer = window.setTimeout(turnPendingMouseClick, DOUBLE_CLICK_DELAY_MS);
-    };
-    const suppressNextMouseClick = () => {
-      suppressMouseClick = true;
-      if (suppressMouseClickTimer !== undefined) window.clearTimeout(suppressMouseClickTimer);
-      suppressMouseClickTimer = window.setTimeout(() => {
-        suppressMouseClick = false;
-        suppressMouseClickTimer = undefined;
-      }, 0);
-    };
-    const suppressSecondaryClick = () => {
-      suppressMouseClick = true;
-      if (suppressMouseClickTimer !== undefined) {
-        window.clearTimeout(suppressMouseClickTimer);
-        suppressMouseClickTimer = undefined;
-      }
-      if (suppressSecondaryClickTimer !== undefined) window.clearTimeout(suppressSecondaryClickTimer);
-      suppressSecondaryClickTimer = window.setTimeout(() => {
-        suppressMouseClick = false;
-        suppressSecondaryClickTimer = undefined;
-      }, 500);
-    };
-    const handleMousePointerDown = (event: PointerEvent) => {
-      if (event.button === 2) {
-        // A secondary press must never complete a previously queued tap.
-        clearPendingMouseClick();
-        return;
-      }
-      if (event.button !== 0 || resolveReaderPointerIntent(event.target) !== "content") return;
-      claimReaderPointer(event, "content");
-      mouseSelection = {
-        claimEvent: event,
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        moved: false,
-      };
-    };
-    const handleMousePointerMove = (event: PointerEvent) => {
-      if (!mouseSelection || event.pointerId !== mouseSelection.pointerId) return;
-      mouseSelection.moved ||= Math.max(
-        Math.abs(event.clientX - mouseSelection.startX),
-        Math.abs(event.clientY - mouseSelection.startY),
-      ) >= 4;
-    };
-    const handleMousePointerEnd = (event: PointerEvent) => {
-      if (!mouseSelection || event.pointerId !== mouseSelection.pointerId) return;
-      const owner = consumeReaderPointerClaim(event);
-      if (owner !== "content" || mouseSelection.moved) suppressNextMouseClick();
-      mouseSelection = null;
-    };
-    const clearLongPress = (current: PointerSession) => {
-      if (current.longPressTimer !== undefined) window.clearTimeout(current.longPressTimer);
-      current.longPressTimer = undefined;
-    };
-    const endPointerSession = (current: PointerSession) => {
-      session = null;
-      clearLongPress(current);
-      return consumeReaderPointerClaim(current.claimEvent);
-    };
-    const handleMouseClick = (event: Event) => {
-      const click = event as MouseEvent;
-      if (click.button !== 0 || click.ctrlKey || click.metaKey || click.altKey || click.shiftKey) return;
-      if (suppressMouseClick) {
-        suppressMouseClick = false;
-        if (suppressMouseClickTimer !== undefined) window.clearTimeout(suppressMouseClickTimer);
-        suppressMouseClickTimer = undefined;
-        if (suppressSecondaryClickTimer !== undefined) window.clearTimeout(suppressSecondaryClickTimer);
-        suppressSecondaryClickTimer = undefined;
-        clearPendingMouseClick();
-        return;
-      }
-      if (!canTurnPage()) {
-        clearPendingMouseClick();
-        return;
-      }
-      if (!eventBelongsToReader(click) || resolveReaderPointerIntent(click.target) !== "content") return;
-      if ("pointerType" in click && (click as PointerEvent).pointerType !== "mouse") return;
-      const region = tapRegion(sourceDocument, click.clientX, click.clientY);
-      if (options.getFlow() !== "paginated" || (region !== "left" && region !== "right")) return;
-
-      // The second click of a double-click arrives with detail=2. Cancel the
-      // queued single-click before the browser creates the text selection.
-      if (click.detail > 1) {
-        clearPendingMouseClick();
-        return;
-      }
-      const selection = sourceDocument.defaultView?.getSelection();
-      if (selection && !selection.isCollapsed) return;
-      if (!clickHitsSelectableText(click)) {
-        clearPendingMouseClick();
-        consumeReaderEvent(click, "stop");
-        dispatchStep(region);
-        return;
-      }
-      queueMouseClick(click, region);
-    };
-
-    const handleSecondaryMouseDown = (event: MouseEvent) => {
-      if (event.button === 2) {
-        clearPendingMouseClick();
-        suppressSecondaryClick();
-      }
-    };
-    const handleSecondaryContextMenu = () => {
-      clearPendingMouseClick();
-      suppressSecondaryClick();
-    };
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!canTurnPage() || !eventBelongsToReader(event) || !event.isPrimary
-        || event.button !== 0 || event.ctrlKey) return;
-      if (event.pointerType === "mouse") {
-        handleMousePointerDown(event);
-        return;
-      }
-      if (resolveReaderPointerIntent(event.target) !== "content") return;
-      if (session) return;
-      claimReaderPointer(event, "content");
-      const current: PointerSession = {
-        claimEvent: event,
-        motion: new PointerMotion(event.clientX, event.clientY, event.timeStamp, {
-          axisRatio: TOUCH_AXIS_RATIO,
-          threshold: TOUCH_PAN_THRESHOLD_PX,
-        }),
-        selecting: false,
-      };
-      session = current;
-      inertia.stop();
-      if (event.pointerType === "touch") {
-        current.longPressTimer = window.setTimeout(() => {
-          if (session === current && !current.motion.moved) current.selecting = true;
-        }, TOUCH_LONG_PRESS_DELAY_MS);
-      }
-    };
-    const handlePointerMove = (event: PointerEvent) => {
-      const current = session;
-      if (!current || event.pointerId !== current.claimEvent.pointerId) return;
-      const movement = current.motion.move(event.clientX, event.clientY, event.timeStamp);
-      if (current.motion.moved) clearLongPress(current);
-      if (current.selecting || !canTurnPage()) return;
-      const expectedAxis = options.getFlow() === "paginated" ? "horizontal" : "vertical";
-      if (movement.axis !== expectedAxis) return;
-      consumeReaderEvent(event, "stop");
-      const dx = -movement.deltaX;
-      const dy = -movement.deltaY;
-      if (options.getFlow() === "scrolled") options.getNavigation()?.scrollBy(dy);
-      else options.getView()?.renderer?.panBy?.(dx, dy);
-    };
-    const handlePointerEnd = (event: PointerEvent) => {
-      const current = session;
-      if (!current || event.pointerId !== current.claimEvent.pointerId) return;
-      const owner = endPointerSession(current);
-      if (owner !== "content") return;
-      if (current.selecting || !canTurnPage()) return;
-
-      const flow = options.getFlow();
-      const expectedAxis = flow === "paginated" ? "horizontal" : "vertical";
-      if (event.type === "pointercancel") {
-        if (flow === "paginated" && current.motion.axis === expectedAxis) {
-          options.getView()?.renderer?.settle?.(0, 0);
-        }
-        return;
-      }
-      if (current.motion.isTap(event.clientX, event.clientY)) {
-        const selection = sourceDocument.defaultView?.getSelection();
-        if (selection && !selection.isCollapsed) return;
-        const region = tapRegion(sourceDocument, event.clientX, event.clientY);
-        if (!region) return;
-        if (region !== "center" && flow !== "paginated") return;
-        consumeReaderEvent(event, "stop");
-        if (region === "center") options.dispatchCommand("toggle-dock");
-        else dispatchStep(region);
-        return;
-      }
-      if (current.motion.axis !== expectedAxis) return;
-      const [pointerVelocityX, pointerVelocityY] = current.motion.velocity(event.timeStamp);
-      const velocityX = -pointerVelocityX;
-      const velocityY = -pointerVelocityY;
-      if (flow === "paginated") options.getView()?.renderer?.settle?.(velocityX, velocityY);
-      else inertia.start(velocityY);
-    };
-
-    // Opening an overlay invalidates input already in flight, even if it closes
-    // before the delayed click or pointer release would otherwise run.
-    const cancelPendingInput = () => {
-      clearPendingMouseClick();
-      if (mouseSelection) {
-        consumeReaderPointerClaim(mouseSelection.claimEvent);
-        mouseSelection = null;
-      }
-      if (session) endPointerSession(session);
-    };
-    const stopOverlaySubscription = overlayInput.subscribe(cancelPendingInput);
-
-    target.addEventListener("click", handleMouseClick, { capture: true, signal: events.signal });
-    target.addEventListener("mousedown", handleSecondaryMouseDown as EventListener, {
-      capture: true,
-      signal: events.signal,
-    });
-    target.addEventListener("contextmenu", handleSecondaryContextMenu, {
-      capture: true,
-      signal: events.signal,
-    });
-    target.addEventListener("pointerdown", handlePointerDown as EventListener, {
-      capture: true,
-      signal: events.signal,
-    });
-    targetWindow.addEventListener("pointermove", handleMousePointerMove, {
-      capture: true,
-      signal: events.signal,
-    });
-    targetWindow.addEventListener("pointerup", handleMousePointerEnd, { capture: true, signal: events.signal });
-    targetWindow.addEventListener("pointercancel", handleMousePointerEnd, {
-      capture: true,
-      signal: events.signal,
-    });
-    targetWindow.addEventListener("pointermove", handlePointerMove, {
-      capture: true,
-      passive: false,
-      signal: events.signal,
-    });
-    targetWindow.addEventListener("pointerup", handlePointerEnd, { capture: true, signal: events.signal });
-    targetWindow.addEventListener("pointercancel", handlePointerEnd, { capture: true, signal: events.signal });
-    return () => {
-      stopOverlaySubscription();
-      cancelPendingInput();
-      if (suppressMouseClickTimer !== undefined) window.clearTimeout(suppressMouseClickTimer);
-      if (suppressSecondaryClickTimer !== undefined) window.clearTimeout(suppressSecondaryClickTimer);
-      events.abort();
-    };
+  const pointerOptions = {
+    canTurnPage, dispatchStep, eventBelongsToReader, inertia,
+    getView: options.getView, dispatchCommand: options.dispatchCommand,
   };
 
   const createWheelGesture = () => {
@@ -677,6 +374,7 @@ export function createViewerInput(options: ViewerInputOptions) {
         if (wheelEvent.ctrlKey || wheelEvent.metaKey) wheelEvent.preventDefault();
         wheel.feedWheel(wheelEvent);
       },
+      cancel: () => session.cancel(),
       destroy: () => {
         stopOverlaySubscription();
         session.cancel();
@@ -797,7 +495,7 @@ export function createViewerInput(options: ViewerInputOptions) {
     targetDocument.addEventListener("keydown", handleKeyDown, { signal: events.signal });
     const stopPointer = targetDocument === document
       ? () => {}
-      : bindPointerInput(targetDocument, targetDocument);
+      : bindPointerInput(targetDocument, targetDocument, pointerOptions);
     const stopSideButtons = bindSideButtonNavigation(targetDocument);
     inputTargets.set(targetDocument, () => {
       stopPageGestureSubscription();
@@ -819,7 +517,7 @@ export function createViewerInput(options: ViewerInputOptions) {
     if (bindings.has(view)) return;
     const previousTouchAction = view.style.touchAction;
     view.style.touchAction = "none";
-    const stopShellDrag = bindPointerInput(view, document);
+    const stopShellDrag = bindPointerInput(view, document, pointerOptions);
     const contentEvents = new AbortController();
     view.observeContent(({ doc }, signal) => {
       bindInputTarget(doc);
@@ -831,6 +529,12 @@ export function createViewerInput(options: ViewerInputOptions) {
   const unbindReaderView = (view: ReaderView) => {
     const binding = bindings.get(view);
     if (!binding) return;
+    ++bindingRevision;
+    wheelGesture.cancel();
+    wheelActive = false;
+    clearWheelBoundary();
+    inertia.stop();
+    progressPrefix = "";
     binding.stopShellDrag();
     binding.contentEvents.abort();
     if (binding.previousTouchAction) view.style.touchAction = binding.previousTouchAction;

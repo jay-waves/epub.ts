@@ -287,15 +287,13 @@ export function canChangeReaderLayoutLevel(delta: number) {
 }
 
 export async function applyReaderLayoutMode(mode: ReaderFlow, target: ReaderLayoutTarget) {
-  readerSettings.layoutMode = mode;
   const { view } = target;
-  if (view && view.renderMode !== "fixed" && view.renderMode !== mode) {
-    await view.setRenderMode(mode, (renderer) => {
-      configureReaderRenderer(renderer, mode);
-    });
+  if (view?.renderMode === "fixed") {
+    readerSettings.layoutMode = "paginated";
     return;
   }
-  applyReaderLayout(target);
+  if (view) await view.setRenderMode(mode, renderer => configureReaderRenderer(renderer, mode));
+  readerSettings.layoutMode = mode;
 }
 
 export async function changeReaderLayoutMode(target: ReaderLayoutTarget) {

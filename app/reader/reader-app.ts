@@ -37,9 +37,8 @@ import {
   saveReaderSettings,
   saveReadingPosition,
 } from "./storage";
-import type { BookStorage } from "./storage";
+import type { BookStorage, PositionToSave } from "./storage";
 import type { ReaderSettings, ReadingDirection } from "./model";
-import type { Location } from "./navigation";
 import type { DockAction, ReaderCommand, ReaderUiActions, ReaderUiState } from "./ui/model";
 import { DEFAULT_READER_SETTINGS, readerSettings } from "./model";
 import { createAdvancedSettingsController } from "./advanced-settings";
@@ -202,12 +201,12 @@ function updateBookInfo() {
 const POSITION_SAVE_DELAY_MS = 350;
 let pendingPositionWrite = Promise.resolve();
 let pendingTocNavigation = Promise.resolve();
-let pendingPosition: { storage: BookStorage; detail: Location } | undefined;
+let pendingPosition: { storage: BookStorage; position: PositionToSave } | undefined;
 let positionSaveTimer: number | undefined;
 
-async function persistReadingPosition(storage: BookStorage, detail: Location) {
+async function persistReadingPosition(storage: BookStorage, position: PositionToSave) {
   try {
-    await saveReadingPosition(storage, detail);
+    await saveReadingPosition(storage, position);
   } catch (error) {
     console.warn("Failed to save reading position.", error);
   }
@@ -218,15 +217,15 @@ function flushPositionSave() {
   positionSaveTimer = undefined;
   if (!pendingPosition) return pendingPositionWrite;
 
-  const { storage, detail } = pendingPosition;
+  const { storage, position } = pendingPosition;
   pendingPosition = undefined;
-  pendingPositionWrite = persistReadingPosition(storage, detail);
+  pendingPositionWrite = persistReadingPosition(storage, position);
   return pendingPositionWrite;
 }
 
-function queuePositionSave(detail: Location) {
+function queuePositionSave({ cfi, fraction }: PositionToSave) {
   if (!session.storage || session.restoring) return;
-  pendingPosition = { storage: session.storage, detail };
+  pendingPosition = { storage: session.storage, position: { cfi, fraction } };
   window.clearTimeout(positionSaveTimer);
   positionSaveTimer = window.setTimeout(() => { void flushPositionSave(); }, POSITION_SAVE_DELAY_MS);
 }
@@ -402,38 +401,21 @@ async function applyReaderSettings(settings: Partial<ReaderSettings> | undefined
 
 async function mountView() {
   const view = await createView();
-  view.enhanceRenderedDocument = (doc, _index, signal) =>
-    enhanceContent(
-      doc,
-      view.renderMode !== "fixed",
-      view.renderMode === "paginated",
+  view.enhanceRenderedDocument = (doc, _index, signal, mode) =>
+    prepareTypography(doc, {
+      fontQueries: getReaderFontQueries(readerSettings.fontSize),
+      language: view.book?.metadata?.language,
+      paginated: mode === "paginated",
+      reflowable: mode !== "fixed",
       signal,
-      view.book?.metadata?.language,
-    );
+    }).catch((error) => {
+      signal.throwIfAborted();
+      console.warn("Failed to enhance reader content.", error);
+    });
   readerRoot.replaceChildren(view);
   runtime.interactions?.bindView(view);
   runtime.input?.bindReaderView(view);
   return view;
-}
-
-async function enhanceContent(
-  doc: Document,
-  reflowable: boolean,
-  paginated: boolean,
-  signal: AbortSignal,
-  language?: string | string[],
-) {
-  try {
-    await prepareTypography(doc, {
-      fontQueries: getReaderFontQueries(readerSettings.fontSize),
-      language,
-      paginated,
-      reflowable,
-      signal,
-    });
-  } catch (error) {
-    console.warn("Failed to enhance reader content.", error);
-  }
 }
 
 function isReaderRenderPending() {
@@ -577,9 +559,11 @@ async function replaceBook(platformDocument: PlatformDocument) {
 
 function navigateToc(item: TocItem) {
   if (!item.href) return;
+  const reader = runtime.reader;
+  if (!reader) return;
   const task = pendingTocNavigation.then(async () => {
-    const navigation = getNavigation();
-    if (!navigation) return;
+    if (reader !== runtime.reader || reader.signal.aborted) return;
+    const { navigation } = reader;
     session.tocIntent = item;
     try {
       await renderState.run(() => navigation.go(item.href!));

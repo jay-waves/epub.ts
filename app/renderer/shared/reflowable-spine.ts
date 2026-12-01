@@ -1,6 +1,6 @@
 import type { Book, Content } from "../reader-view.js";
 import type { RendererStyles } from "../renderer";
-import { getDocumentBackground, SectionFrame, type SectionDirection, type SectionLayout } from "./section-frame";
+import { getDocumentBackground, sameSectionDirection, SectionFrame, type SectionDirection, type SectionLayout } from "./section-frame";
 import {
   SpineBuffer,
   type SpineBufferChange,
@@ -18,10 +18,10 @@ type SpineOptions = {
   host: HTMLElement;
   layout: () => void;
   layoutFor: (direction: SectionDirection) => SectionLayout;
-  layoutRevision?: () => number;
-  canJoinWindow?: (current: SectionFrame, candidate: SectionFrame) => boolean;
+  layoutRevision: () => number;
   navigation: NavigationTransaction;
   onClear?: () => void;
+  onMount?: (entry: SpineEntry<SectionFrame>) => void;
   restoreViewport: (offset: number) => void;
   scheduleRender: () => void;
   trackElement: HTMLElement;
@@ -31,18 +31,27 @@ type SpineOptions = {
     "activeIndex" | "viewportEnd" | "viewportSize" | "viewportStart">;
 };
 
+type FrameState = {
+  section: Book["sections"][number];
+  pinned: boolean;
+  document?: Document;
+  styles?: [HTMLStyleElement, HTMLStyleElement];
+  layoutRevision?: number;
+};
+
 /** Shared lifecycle and virtualization for reflowable spine renderers. */
 export class ReflowableSpine {
   readonly track: SpineTrack<SectionFrame>;
   readonly #buffer: SpineBuffer<SectionFrame>;
+  readonly #frames = new Map<SectionFrame, FrameState>();
   readonly #events = new AbortController();
   readonly #options: SpineOptions;
-  readonly #styleMap = new WeakMap<Document, [HTMLStyleElement, HTMLStyleElement]>();
   readonly #mediaQuery = matchMedia("(prefers-color-scheme: dark)");
   #book?: Book;
   #cacheFrame?: number;
   #currentView?: SectionFrame;
   #loading = false;
+  #cacheRequested = false;
   #openingEnd = 0;
   #styles?: RendererStyles;
 
@@ -53,11 +62,8 @@ export class ReflowableSpine {
       signal: this.#events.signal,
     });
     this.#buffer = new SpineBuffer({
-      create: index => this.#create(index),
-      destroy: (index, view) => {
-        this.#destroy(view);
-        this.#book?.sections[index]?.unload();
-      },
+      create: (index, signal) => this.#create(index, signal),
+      destroy: (_, view) => this.#destroy(view),
       getExtent: view => view.extent,
     });
   }
@@ -108,6 +114,10 @@ export class ReflowableSpine {
       if (index < this.#openingEnd || sections[index]?.linear !== "no") return index;
     }
   }
+  nextOutsideWindow(direction: -1 | 1) {
+    const edge = direction < 0 ? this.first : this.last;
+    return edge && this.adjacent(edge.index, direction);
+  }
   entryOffset(entry: SpineEntry<SectionFrame> | undefined) {
     return this.track.entryOffset(entry);
   }
@@ -123,6 +133,12 @@ export class ReflowableSpine {
     const oldOffset = activeEntry ? this.entryOffset(activeEntry) : 0;
     const viewportOffset = activeEntry ? this.#options.viewportOffset() : 0;
     const applied = this.#buffer.commit(change);
+    for (const entry of applied.added) {
+      if (this.#frames.get(entry.view)?.layoutRevision !== this.#options.layoutRevision()) {
+        entry.view.render(this.#options.layoutFor(entry.view.direction), false);
+        entry.extent = Math.max(1, entry.view.extent);
+      }
+    }
     if (!applied.added.length && !applied.removed.length) return applied;
 
     if (this.#options.continuous()) {
@@ -139,14 +155,18 @@ export class ReflowableSpine {
     return applied;
   }
 
-  async prepare(index: number) {
+  async prepare(index: number, revision: number) {
     let entry = this.#buffer.find(index);
     if (!entry) {
       const adjacentToWindow = this.#options.continuous() && this.entries.some(candidate =>
         this.adjacent(candidate.index, -1) === index
         || this.adjacent(candidate.index, 1) === index);
-      if (!adjacentToWindow) this.clear();
       const prepared = await this.#buffer.prepare(index);
+      if (revision !== this.#options.navigation.revision) {
+        this.#buffer.discard(prepared);
+        return;
+      }
+      if (!adjacentToWindow) this.#clear(prepared);
       this.commit(this.#buffer.changeFor([prepared]));
       entry = this.#buffer.find(index);
     }
@@ -167,6 +187,10 @@ export class ReflowableSpine {
   scheduleCache() {
     if (this.#events.signal.aborted || !this.#options.continuous()
       || this.#cacheFrame !== undefined) return;
+    if (this.#loading) {
+      this.#cacheRequested = true;
+      return;
+    }
     this.#cacheFrame = requestAnimationFrame(() => {
       this.#cacheFrame = requestAnimationFrame(() => {
         this.#cacheFrame = undefined;
@@ -181,50 +205,25 @@ export class ReflowableSpine {
 
   async #cacheAdjacent() {
     if (this.#events.signal.aborted || !this.#options.continuous()) return;
-    if (this.#loading) {
-      this.scheduleCache();
-      return;
-    }
     const revision = this.#options.layoutRevision;
-    const layoutRevision = revision?.();
+    const layoutRevision = revision();
     this.#loading = true;
     try {
       const viewport = this.#options.viewport();
-      let change = await this.#buffer.reconcile({
+      const current = this.#currentView;
+      if (!current) return;
+      const change = await this.#buffer.reconcile({
         ...viewport,
         adjacent: (index, direction) => this.adjacent(index, direction),
+        canJoin: view => sameSectionDirection(current.direction, view.direction),
       });
       if (this.#events.signal.aborted) return;
-      const current = this.#currentView;
-      const canJoin = this.#options.canJoinWindow;
-      if (current && canJoin) {
-        const accepted: SpineEntry<SectionFrame>[] = [];
-        const acceptUntilMismatch = (entries: readonly SpineEntry<SectionFrame>[]) => {
-          for (const entry of entries) {
-            if (!canJoin(current, entry.view)) break;
-            accepted.push(entry);
-          }
-        }
-        acceptUntilMismatch(change.added
-          .filter(entry => entry.index < viewport.activeIndex)
-          .sort((a, b) => b.index - a.index));
-        acceptUntilMismatch(change.added
-          .filter(entry => entry.index > viewport.activeIndex)
-          .sort((a, b) => a.index - b.index));
-        if (accepted.length !== change.added.length) {
-          change = {
-            ...change,
-            added: accepted.sort((a, b) => a.index - b.index),
-            needsMore: false,
-          };
-        }
-      }
-      if (revision && layoutRevision !== revision()) {
+      if (layoutRevision !== revision()) {
         this.scheduleCache();
         return;
       }
-      const committed = await this.#options.navigation.run(() => {
-        if (revision && layoutRevision !== revision()) return false;
+      const committed = await this.#options.navigation.enqueue(() => {
+        if (this.#events.signal.aborted || layoutRevision !== revision()) return false;
         // Loading can outlive a user scroll or an in-window navigation.
         // Membership revisions alone cannot detect that the eviction plan is stale.
         const latest = this.#options.viewport();
@@ -241,14 +240,22 @@ export class ReflowableSpine {
       else throw error;
     } finally {
       this.#loading = false;
+      if (this.#cacheRequested) {
+        this.#cacheRequested = false;
+        this.scheduleCache();
+      }
     }
   }
 
   setStyles(styles: RendererStyles, { reflow = true }: { reflow?: boolean } = {}) {
     this.#styles = styles;
-    const docs = this.entries
-      .map(({ view }) => view.document)
-      .filter(doc => this.#applyStyles(doc, styles));
+    const docs: Document[] = [];
+    for (const state of this.#frames.values()) {
+      if (state.document && state.styles) {
+        this.#applyStyles(state.styles, styles);
+        docs.push(state.document);
+      }
+    }
     if (!docs.length) return docs;
     requestAnimationFrame(() => this.#updateBackground());
     if (reflow) Promise.all(docs.map(doc => doc.fonts.ready)).then(this.#options.scheduleRender);
@@ -263,22 +270,22 @@ export class ReflowableSpine {
     }));
   }
 
-  clear() {
+  #clear(keep?: SpineEntry<SectionFrame>) {
     if (this.#cacheFrame !== undefined) cancelAnimationFrame(this.#cacheFrame);
     this.#cacheFrame = undefined;
-    this.#buffer.clear();
+    this.#buffer.clear(keep);
     this.track.reset();
     this.#options.onClear?.();
   }
 
   destroy() {
     this.#events.abort();
-    this.clear();
+    this.#clear();
     this.#book = undefined;
     this.#openingEnd = 0;
   }
 
-  async #create(index: number) {
+  async #create(index: number, signal: AbortSignal) {
     const section = this.#book?.sections[index];
     if (!section) throw new RangeError(`Missing spine section ${index}`);
     let view!: SectionFrame;
@@ -287,31 +294,48 @@ export class ReflowableSpine {
         if (this.entries.some(entry => entry.view === view)) this.#options.scheduleRender();
       },
     });
+    const state: FrameState = { section, pinned: false };
+    this.#frames.set(view, state);
     this.#options.trackElement.append(view.element);
+    const abort = () => this.#destroy(view);
+    signal.addEventListener("abort", abort, { once: true });
     try {
       const source = await section.load();
       if (!source) throw new Error(`Failed to load spine section ${index}`);
+      if (signal.aborted) {
+        // The source acquired a pin after the pending frame was destroyed.
+        section.unload();
+        signal.throwIfAborted();
+      }
+      state.pinned = true;
       await view.load(source, async doc => {
+        state.document = doc;
         if (doc.head) {
           const beforeStyle = doc.createElement("style");
           doc.head.prepend(beforeStyle);
           const style = doc.createElement("style");
           style.dataset.readerBookStyles = "";
           doc.head.append(style);
-          this.#styleMap.set(doc, [beforeStyle, style]);
-          this.#applyStyles(doc, this.#styles);
+          state.styles = [beforeStyle, style];
+          if (this.#styles) this.#applyStyles(state.styles, this.#styles);
         }
         await this.#options.beforeRenderDocument(doc, index);
-      }, this.#options.layoutFor);
+      }, direction => {
+        state.layoutRevision = this.#options.layoutRevision();
+        return this.#options.layoutFor(direction);
+      });
     } catch (error) {
       this.#destroy(view);
-      section.unload();
       throw error;
+    } finally {
+      signal.removeEventListener("abort", abort);
     }
     return view;
   }
 
-  #initialize({ index, view }: SpineEntry<SectionFrame>) {
+  #initialize(entry: SpineEntry<SectionFrame>) {
+    const { index, view } = entry;
+    this.#options.onMount?.(entry);
     if (!this.#options.continuous()) view.element.style.position = "relative";
     view.element.style.removeProperty("visibility");
     this.#options.host.dispatchEvent(new CustomEvent("section-load", {
@@ -327,19 +351,18 @@ export class ReflowableSpine {
   }
 
   #destroy(view: SectionFrame) {
-    let doc: Document | undefined;
-    try { doc = view.document; } catch { /* The iframe may not have loaded. */ }
+    const state = this.#frames.get(view);
+    if (!state) return;
+    this.#frames.delete(view);
+    const doc = state.document;
     if (doc) this.#options.host.dispatchEvent(new CustomEvent("section-unload", { detail: { doc } }));
     if (this.#currentView === view) this.#currentView = undefined;
     view.destroy();
     view.element.remove();
+    if (state.pinned) state.section.unload();
   }
 
-  #applyStyles(doc: Document, styles?: RendererStyles) {
-    const targets = this.#styleMap.get(doc);
-    if (!targets || styles == null) return false;
-    const [beforeStyle, style] = targets;
-    const [before, main] = styles;
+  #applyStyles([beforeStyle, style]: NonNullable<FrameState["styles"]>, [before, main]: RendererStyles) {
     if (beforeStyle.textContent !== before) beforeStyle.textContent = before;
     if (style.textContent !== main) style.textContent = main;
     return true;

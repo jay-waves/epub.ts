@@ -5,6 +5,7 @@ type Rects = DOMRectList | readonly DOMRect[];
 /** Draws document-relative decorations independently from a render mode. */
 export type OverlayDrawOptions = {
   color?: string;
+  hitTest?: boolean;
   radius?: number;
   src?: string;
   width?: number;
@@ -101,6 +102,7 @@ export class Overlay {
       const entry = items[index];
       if (!entry) continue;
       const [key, item] = entry;
+      if (item.options?.hitTest === false) continue;
       for (const rect of item.rects) {
         if (rect.top <= y && rect.left <= x && rect.bottom > y && rect.right > x) {
           return [key, item.range];

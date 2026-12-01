@@ -11,7 +11,6 @@ import {
     isFractionAnchor,
     NavigationTransaction,
     resolveSectionAnchor,
-    resolveReadingPosition,
     setSelectionTarget,
     uncollapseRange,
     type RenderedAnchor,
@@ -23,14 +22,13 @@ import {
     isAtPaginatedBookEdge,
     planPaginatedNavigation,
 } from './paginated-navigation'
-import { paginatedReadingEdge, resolvePaginatedLocation } from './paginated-visible-location'
 import {
-    sameSectionDirection,
     SectionFrame,
     type SectionDirection,
 } from '../shared/section-frame'
 import { getPaginatedAnchorOffset, getPaginatedColumnGeometry } from './paginated-layout'
 import { PaginatedTrack } from './paginated-track'
+import { bindPaginatedSelection } from './paginated-selection'
 import type { Book, ResolvedNavigationTarget } from '../reader-view.js'
 import type { ReflowableRenderer, RendererStyles } from '../renderer'
 import { getLayoutGap } from '../shared/flow-geometry'
@@ -40,36 +38,6 @@ type PreferredPosition = {
     entry: SpineEntry<SectionFrame>
     fraction: number
     range?: Range
-}
-
-type AnchorProjection = {
-    localOffset: number
-    target?: Element | Range
-}
-
-const debounce = <Args extends unknown[]>(
-    f: (...args: Args) => void,
-    wait: number,
-) => {
-    let timeout: number | undefined
-    return (...args: Args) => {
-        const later = () => {
-            timeout = undefined
-            f(...args)
-        }
-        if (timeout) clearTimeout(timeout)
-        timeout = setTimeout(later, wait)
-    }
-}
-
-const selectionIsBackward = (sel: Selection) => {
-    if (!sel.anchorNode || !sel.focusNode) return false
-    const doc = sel.anchorNode.ownerDocument
-    if (!doc || sel.focusNode.ownerDocument !== doc) return false
-    const range = doc.createRange()
-    range.setStart(sel.anchorNode, sel.anchorOffset)
-    range.setEnd(sel.focusNode, sel.focusOffset)
-    return range.collapsed
 }
 
 // NOTE: everything here assumes the so-called "negative scroll type" for RTL
@@ -213,10 +181,22 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
             layout: () => this.#layoutEntries(),
             layoutFor: direction => this.#beforeRender(direction),
             layoutRevision: () => this.#layoutRevision,
-            canJoinWindow: (current, candidate) =>
-                sameSectionDirection(current.direction, candidate.direction),
             navigation: this.#navigation,
             onClear: () => this.#pageOrigin = 0,
+            onMount: entry => bindPaginatedSelection(entry.view.document, {
+                signal: entry.view.signal,
+                visibleRange: () => {
+                    if (entry.view !== this.#spine.currentView) return
+                    return this.#visibleRange(entry)
+                },
+                follow: anchor => {
+                    void this.#enqueueNavigation(() => {
+                        if (!entry.view.signal.aborted)
+                            return this.#scrollToAnchor(anchor, 'scroll', entry)
+                    })
+                },
+                turn: dir => { void this.#turnPage(dir) },
+            }),
             restoreViewport: offset => this.#restoreViewport(offset),
             scheduleRender: () => this.#scheduleRender(),
             trackElement: this.#track,
@@ -251,56 +231,6 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
                 this.#spine.showNavigationCue(cueTarget)
             }
         }) as EventListener)
-        const checkPointerSelection = debounce((range: Range, sel: Selection, active: () => boolean) => {
-            if (this.#destroyed || !active() || !sel.rangeCount) return
-            const selRange = sel.getRangeAt(0)
-            // A delayed selectionchange can outlive the currently visible spine
-            // item. DOM ranges from different documents cannot be compared.
-            if (selRange.startContainer.ownerDocument
-                !== range.startContainer.ownerDocument) return
-            const backward = selectionIsBackward(sel)
-            if (backward && selRange.compareBoundaryPoints(Range.START_TO_START, range) < 0)
-                this.prev()
-            else if (!backward && selRange.compareBoundaryPoints(Range.END_TO_END, range) > 0)
-                this.next()
-        }, 700)
-        this.addEventListener('section-load', (({ detail: { doc } }: CustomEvent<{ doc: Document }>) => {
-            let pointerSelection: PointerEvent | null = null
-            doc.addEventListener('pointerdown', (event) => {
-                pointerSelection = event.isPrimary && event.button === 0 && !event.ctrlKey ? event : null
-            })
-            const stopPointerSelection = () => { pointerSelection = null }
-            doc.addEventListener('pointerup', stopPointerSelection)
-            doc.addEventListener('pointercancel', stopPointerSelection)
-            doc.addEventListener('contextmenu', stopPointerSelection)
-            doc.defaultView?.addEventListener('blur', stopPointerSelection)
-            let isKeyboardSelecting = false
-            doc.addEventListener('keydown', () => isKeyboardSelecting = true)
-            doc.addEventListener('keyup', () => isKeyboardSelecting = false)
-            doc.addEventListener('selectionchange', () => {
-                const range = this.#position?.range
-                if (!range) return
-                const sel = doc.getSelection()
-                if (!sel?.rangeCount) return
-                if (pointerSelection && sel.type === 'Range') {
-                    const gesture = pointerSelection
-                    checkPointerSelection(range, sel, () => pointerSelection === gesture
-                        && doc === this.#spine.currentView?.document)
-                } else if (isKeyboardSelecting) {
-                    const selRange = sel.getRangeAt(0).cloneRange()
-                    const backward = selectionIsBackward(sel)
-                    if (!backward) selRange.collapse()
-                    this.#scrollToAnchor(selRange)
-                }
-            })
-            // NOTE: `requestAnimationFrame` is needed in WebKit
-            doc.addEventListener('focusin', (event: FocusEvent) => {
-                const target = event.target as Node | null
-                if (target?.nodeType !== Node.ELEMENT_NODE) return
-                requestAnimationFrame(() => this.#scrollToAnchor(target as Element))
-            })
-        }) as EventListener)
-
     }
     attributeChangedCallback(name: string, oldValue: string | null, value: string | null) {
         if (value == null || value === oldValue) return
@@ -417,6 +347,7 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         const view = this.#spine.currentView
         if (!view) return
         if (!this.#navigation.beginReflow()) return
+        this.#layoutRevision += 1
         const entry = this.#spine.entryForView()
         const anchor = entry
             ? anchorForPosition(this.#position, entry.index, entry.view.document)
@@ -490,23 +421,19 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
     get turn() {
         return Math.round((this.start - this.#pageOrigin) / this.turnSize)
     }
-    get turns() {
-        return Math.floor(Math.max(0,
-            this.viewSize - this.size - this.#pageOrigin) / this.turnSize) + 1
-    }
     panBy(dx: number, dy: number) {
         if (this.#navigation.busy) return
         const delta = this.#vertical ? dy : dx
         const element = this.#container
         const { scrollProp } = this
-        const [offset, a, b] = this.#scrollBounds ?? [this.start, this.turnSize, this.turnSize]
+        const [offset, a, b] = this.#scrollBounds ?? [element[scrollProp], this.turnSize, this.turnSize]
         const min = this.reversed ? offset - b : offset - a
         const max = this.reversed ? offset + a : offset + b
         element[scrollProp] = Math.max(min, Math.min(max,
             element[scrollProp] + delta))
     }
     async #snap(vx: number, vy: number) {
-        return this.#enqueueNavigation(async () => {
+        return this.#enqueueNavigation(async revision => {
             const velocity = this.#vertical ? vy : vx
             const [offset, backward, forward] = this.#scrollBounds
                 ?? [this.start, this.turnSize, this.turnSize]
@@ -517,15 +444,8 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
                 this.start + (isNaN(projected) ? 0 : projected)))
             const turn = Math.round((target - this.#pageOrigin) / this.turnSize)
 
-            const crossing = turn <= 0 || turn >= this.turns - 1
-            if (!await this.#scrollToTurn(turn, crossing ? null : 'snap')) return
-            if (this.turn <= 0) {
-                if (!await this.#crossCacheWindow(-1, 'snap'))
-                    await this.#scrollTo(this.#container[this.scrollProp], 'snap')
-            } else if (this.turn >= this.turns - 1) {
-                if (!await this.#crossCacheWindow(1, 'snap'))
-                    await this.#scrollTo(this.#container[this.scrollProp], 'snap')
-            }
+            const baseTurn = Math.round((Math.abs(offset) - this.#pageOrigin) / this.turnSize)
+            await this.#moveTurns(baseTurn, turn - baseTurn, 'snap', revision)
         })
     }
     settle(velocityX: number, velocityY: number) {
@@ -535,11 +455,17 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
     }
     #entryAtReadingEdge() {
         const firstOffset = this.#entryOffset(this.#spine.first)
-        const edge = paginatedReadingEdge(this.start, firstOffset)
+        const edge = Math.max(0, this.start - firstOffset)
         return this.#spine.findAt(edge)
     }
     #entryOffset(entry = this.#spine.entryForView()) {
         return this.#spine.entryOffset(entry)
+    }
+    #visibleRange(entry: SpineEntry<SectionFrame>) {
+        const offset = this.#entryOffset(entry)
+        const start = Math.max(0, this.start - offset)
+        const end = Math.min(entry.view.extent, this.end - offset)
+        return end > start ? entry.view.visibleRange(start, end) : undefined
     }
     #toPhysicalOffset(logicalOffset: number) {
         return this.reversed ? -logicalOffset : logicalOffset
@@ -557,40 +483,19 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         const commit = () => {
             if (this.#destroyed) return false
             const actualOffset = element[scrollProp]
+            const state = this.#navigationState()
             this.#scrollBounds = [
                 actualOffset,
-                this.atStart ? 0 : turnSize,
-                this.atEnd ? 0 : turnSize,
+                isAtPaginatedBookEdge(state, -1) ? 0 : turnSize,
+                isAtPaginatedBookEdge(state, 1) ? 0 : turnSize,
             ]
             if (reason === null) return true
-            const location = resolvePaginatedLocation({
-                current: this.#spine.entryForView(),
-                end: this.end,
-                entryOffset: entry => this.#entryOffset(entry),
-                findAt: value => this.#spine.findAt(value),
-                start: this.start,
-                viewportSize: this.size,
-            })
-            if (!location) return false
-
-            const entry = preferred?.entry ?? location.entry
-            const preferredRange = preferred?.range ?? (preferred
-                ? preferred.entry.view.visibleRange(
-                    Math.max(0, this.start - this.#entryOffset(preferred.entry)),
-                    Math.min(preferred.entry.view.extent,
-                        this.end - this.#entryOffset(preferred.entry)),
-                )
-                : undefined)
-            const measured = createReadingPosition(
-                location.entry.index, location.fraction, location.range)
-            const position = resolveReadingPosition(measured, preferred && {
-                index: preferred.entry.index,
-                fraction: preferred.fraction,
-                range: preferredRange,
-            })
-            const size = preferred
-                ? Math.min(1, this.size / entry.view.extent)
-                : location.size
+            const entry = preferred?.entry ?? this.#entryAtReadingEdge()
+            if (!entry) return false
+            const position = createReadingPosition(entry.index,
+                preferred?.fraction ?? (this.start - this.#entryOffset(entry)) / entry.view.extent,
+                preferred?.range ?? this.#visibleRange(entry))
+            const size = Math.min(1, this.size / entry.view.extent)
             this.#activateEntry(entry)
             this.#position = position
             if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
@@ -630,32 +535,26 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         entry = this.#spine.entryForView()) {
         if (!entry) return false
         this.#targetAnchor = anchor
-        const projection = this.#resolveAnchorProjection(anchor, entry)
-        if (!projection) return false
-        return this.#projectTarget(entry, projection.localOffset, reason, projection.target)
-    }
-    #resolveAnchorProjection(anchor: RenderedAnchor,
-        entry: SpineEntry<SectionFrame>): AnchorProjection | undefined {
-        if (isFractionAnchor(anchor)) return {
-            localOffset: anchor.fraction * Math.max(0, entry.view.extent - 1),
+        let localOffset: number
+        if (isFractionAnchor(anchor)) {
+            localOffset = anchor.fraction * Math.max(0, entry.view.extent - 1)
+        } else {
+            const rect = getAnchorRect(uncollapseRange(anchor))
+            if (!rect) return false
+            localOffset = entry.view.mapRect(rect).left
         }
-        const rect = getAnchorRect(uncollapseRange(anchor))
-        if (!rect) return
-        const mapped = entry.view.mapRect(rect)
-        return { localOffset: mapped.left, target: anchor }
-    }
-    async #projectTarget(entry: SpineEntry<SectionFrame>, localOffset: number,
-        reason: RelocationReason | null, anchor?: Element | Range) {
         const target = this.#entryOffset(entry) + localOffset
         const preferred = {
             entry,
-            fraction: reason === 'anchor' && this.#position?.index === entry.index
+            fraction: isFractionAnchor(anchor) ? anchor.fraction
+                : reason === 'anchor' && this.#position?.index === entry.index
                 ? this.#position.fraction
                 : Math.min(1, Math.max(0, localOffset / entry.view.extent)),
-            range: anchor === undefined ? undefined : anchorRange(anchor),
+            range: isFractionAnchor(anchor) ? undefined : anchorRange(anchor),
         }
 
-        if (reason !== 'anchor' && target >= this.start && target < this.end)
+        if ((reason === 'navigation' || reason === 'selection' || reason === 'scroll')
+            && target >= this.start && target < this.end)
             return this.#scrollTo(this.#container[this.scrollProp], reason, false, preferred)
 
         const offset = getPaginatedAnchorOffset(this.#entryOffset(entry), localOffset,
@@ -664,20 +563,24 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
         return this.#scrollTo(this.#toPhysicalOffset(offset), reason, false, preferred)
     }
     #navigationState() {
+        const atBookEnd = this.#spine.nextOutsideWindow(1) == null
+        const origin = this.#entryOffset(this.#spine.first)
+        const firstTurn = Math.round((origin - this.#pageOrigin) / this.turnSize)
+        const columns = Math.round(this.#spine.contentExtent / this.turnSize)
         return {
-            atBookEnd: this.#adjacentIndex(1) == null,
-            atBookStart: this.#adjacentIndex(-1) == null,
-            edgeTurns: this.edgeTurns,
+            atBookEnd,
+            atBookStart: this.#spine.nextOutsideWindow(-1) == null,
+            firstTurn,
+            lastTurn: firstTurn + Math.max(0, columns - (atBookEnd ? this.edgeTurns : 1)),
             turn: this.turn,
-            turns: this.turns,
         }
     }
     async #goTo({ index, anchor, select = false }: ResolvedNavigationTarget,
         revision = this.#navigation.revision,
         reason: RelocationReason | null = select ? 'selection' : 'navigation') {
         const hasFocus = this.#spine.currentView?.document?.hasFocus()
-        const entry = await this.#spine.prepare(index)
-        if (this.#destroyed || revision !== this.#navigation.revision) return false
+        const entry = await this.#spine.prepare(index, revision)
+        if (!entry || this.#destroyed || revision !== this.#navigation.revision) return false
         this.#activateEntry(entry)
         const resolvedAnchor = resolveSectionAnchor(anchor, entry.view.document)
         const landed = await this.#scrollToAnchor(resolvedAnchor, reason, entry)
@@ -717,54 +620,44 @@ export class PaginatedRenderer extends HTMLElement implements ReflowableRenderer
     get atEnd() {
         return isAtPaginatedBookEdge(this.#navigationState(), 1)
     }
-    #adjacentIndex(dir: -1 | 1) {
-        return this.#spine.adjacent(
-            this.#spine.entryForView()?.index ?? this.#position?.index ?? -1, dir)
-    }
-    async #crossCacheWindow(dir: -1 | 1, reason: RelocationReason | null = 'page') {
-        const boundary = (dir < 0 ? this.#spine.first : this.#spine.last)?.index
-        if (boundary == null) return false
-        const index = this.#spine.adjacent(boundary, dir)
+    async #crossCacheWindow(dir: -1 | 1, revision: number, reason: RelocationReason | null) {
+        const index = this.#spine.nextOutsideWindow(dir)
         if (index == null) return false
         return this.#goTo({
             index,
             anchor: fractionAnchor(dir < 0 ? 1 : 0),
             select: false,
-        }, this.#navigation.revision, reason)
+        }, revision, reason)
+    }
+    async #moveTurns(turn: number, delta: number, reason: 'page' | 'snap', revision: number) {
+        if (!delta) {
+            await this.#scrollToTurn(turn, reason)
+            return
+        }
+        const direction = delta < 0 ? -1 : 1
+        let remaining = Math.abs(delta)
+        let crossed = false
+        while (remaining && revision === this.#navigation.revision) {
+            const action = planPaginatedNavigation({ ...this.#navigationState(), turn }, direction, remaining)
+            if (action.kind === 'book-edge') {
+                if (crossed || reason === 'snap') await this.#scrollToTurn(turn, reason)
+                return
+            }
+            if (action.kind === 'turn') {
+                await this.#scrollToTurn(action.turn, reason, true)
+                return
+            }
+            // Leave the visible window intact while the destination is loading.
+            remaining = action.turnsAfterCross
+            if (!await this.#crossCacheWindow(direction, revision, remaining ? null : reason)) return
+            crossed = true
+            turn = this.turn
+        }
     }
     async #turnPage(dir: -1 | 1, turns = 1) {
         if (!this.#spine.currentView) return
-        return this.#enqueueNavigation(async (revision) => {
-            let remaining = Math.max(1, turns)
-            while (remaining > 0) {
-                const action = planPaginatedNavigation(
-                    this.#navigationState(), dir, remaining)
-                if (action.kind === 'book-edge') return
-
-                const crossing = action.kind === 'turn-and-cross'
-                if (!await this.#scrollToTurn(
-                    action.turn, crossing ? null : 'page', true)) return
-                // A background chapter may have extended the cache during the
-                // animation. Cross only if the landed viewport is still at the
-                // physical cache edge; otherwise that chapter is already next.
-                const stillAtCacheEdge = dir < 0
-                    ? this.turn <= 0 : this.turn >= this.turns - 1
-                if (action.kind === 'turn-and-cross' && stillAtCacheEdge) {
-                    const finalReason = action.turnsAfterCross ? null : 'page'
-                    if (!await this.#crossCacheWindow(dir, finalReason)) {
-                        if (this.#destroyed || revision !== this.#navigation.revision) return
-                        await this.#scrollTo(
-                            this.#container[this.scrollProp], 'page')
-                        return
-                    }
-                    remaining = action.turnsAfterCross
-                    continue
-                }
-                if (crossing)
-                    await this.#scrollTo(this.#container[this.scrollProp], 'page')
-                return
-            }
-        })
+        return this.#enqueueNavigation(revision =>
+            this.#moveTurns(this.turn, dir * Math.max(1, turns), 'page', revision))
     }
     prev() {
         return this.#turnPage(-1)

@@ -1,5 +1,5 @@
 import type { TocItem } from "../renderer/reader-view.js";
-import { readingEdgeRange } from "../renderer/shared/navigation";
+import { readingEdgeRange } from "../renderer/shared/navigation.ts";
 
 type Section = {
   linear?: string;
@@ -26,9 +26,11 @@ function flatten(items: TocItem[]): TocItem[] {
 
 /** Resolves the nearest TOC or page-list item for a rendered range. */
 export class TocIndex {
-  readonly #groups: Array<TocGroup | undefined>;
+  readonly #groups: TocGroup[];
+  readonly #getFragment: GetFragment;
 
-  constructor(toc: TocItem[], ids: string[], splitHref: SplitHref, private readonly getFragment: GetFragment) {
+  constructor(toc: TocItem[], ids: string[], splitHref: SplitHref, getFragment: GetFragment) {
+    this.#getFragment = getFragment;
     const items = flatten(toc);
     const grouped = new Map<string, TocGroup>();
     for (const [index, item] of items.entries()) {
@@ -39,14 +41,20 @@ export class TocIndex {
       else grouped.set(id, { prev: items[index - 1], items: [value] });
     }
 
-    let previous: TocGroup | undefined;
-    this.#groups = ids.map((id) => (previous = grouped.get(id) ?? previous));
+    let previous: TocItem | undefined;
+    this.#groups = ids.map((id) => {
+      const group = grouped.get(id);
+      if (!group) return { items: [], prev: previous };
+      previous = group.items.at(-1)?.item;
+      return group;
+    });
   }
 
   get(index: number, range?: Range): TocItem | undefined {
     const group = this.#groups[index];
     if (!group) return;
     const { prev, items } = group;
+    if (!items.length) return prev;
     if (!range || (items.length === 1 && !items[0]?.fragment)) return items[0]?.item;
 
     const doc = range.startContainer.ownerDocument;
@@ -57,7 +65,7 @@ export class TocIndex {
     // active item is the last heading at or before the viewport start.
     const readingEdge = readingEdgeRange(range);
     for (const [itemIndex, { fragment }] of items.entries()) {
-      const element = this.getFragment(doc, fragment);
+      const element = this.#getFragment(doc, fragment);
       if (element && readingEdge.comparePoint(element, 0) > 0) {
         return items[itemIndex - 1]?.item ?? prev;
       }
@@ -136,11 +144,8 @@ export class SectionIndex {
     if (fraction <= 0) return [first, 0];
     if (fraction >= 1) return [last, 1];
 
-    const target = fraction + Number.EPSILON;
-    let index = this.fractions.findIndex((value) => value > target) - 1;
-    if (index < 0) return [first, 0];
-    while (!this.#sizes[index] && index < last) index += 1;
-    const sectionFraction = (target - (this.fractions[index] ?? 0))
+    const index = this.fractions.findIndex((value) => value > fraction) - 1;
+    const sectionFraction = (fraction - (this.fractions[index] ?? 0))
       / ((this.#sizes[index] ?? 0) / this.#total);
     return [index, sectionFraction];
   }

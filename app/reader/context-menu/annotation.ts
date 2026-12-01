@@ -1,3 +1,4 @@
+import { getFrameGeometry, toDocumentPoint, toViewportPoint } from "../../renderer/shared/flow-geometry";
 import type { ReaderAnnotation } from "../../epub/annotation";
 import { annotationRepository } from "./annotation-repository";
 import type { Content, OverlayDraw, OverlayDrawOptions, ReaderView } from "../../renderer";
@@ -112,33 +113,6 @@ export function createAnnotations(options: AnnotationOptions) {
     return { ...selection, value };
   };
 
-  const getContentFrameBounds = (content: Content | undefined) =>
-    content?.doc?.defaultView?.frameElement?.getBoundingClientRect();
-
-  const getPagePoint = (
-    event: MouseEvent,
-    content: Content,
-    coordinateSpace: PointerCoordinateSpace,
-  ) => {
-    const frameBounds = getContentFrameBounds(content);
-    return {
-      x: frameBounds && coordinateSpace === "content" ? frameBounds.left + event.clientX : event.clientX,
-      y: frameBounds && coordinateSpace === "content" ? frameBounds.top + event.clientY : event.clientY,
-    };
-  };
-
-  const getHitPoint = (
-    event: MouseEvent,
-    content: Content,
-    coordinateSpace: PointerCoordinateSpace,
-  ) => {
-    const frameBounds = getContentFrameBounds(content);
-    if (coordinateSpace === "viewport" && frameBounds) {
-      return { x: event.clientX - frameBounds.left, y: event.clientY - frameBounds.top };
-    }
-    return { x: event.clientX, y: event.clientY };
-  };
-
   const open = ({
     highlight,
     pageX,
@@ -183,11 +157,7 @@ export function createAnnotations(options: AnnotationOptions) {
 
   const getPagePointFromDocumentEvent = (event: MouseEvent) => {
     const doc = (event.currentTarget as Element | null)?.ownerDocument;
-    const frameBounds = doc?.defaultView?.frameElement?.getBoundingClientRect();
-    return {
-      x: frameBounds ? frameBounds.left + event.clientX : event.clientX,
-      y: frameBounds ? frameBounds.top + event.clientY : event.clientY,
-    };
+    return toViewportPoint(doc ? getFrameGeometry(doc) : undefined, { x: event.clientX, y: event.clientY });
   };
 
   const openAnnotationPopover = (highlight: ReaderAnnotation, point?: { x: number; y: number }) => {
@@ -205,11 +175,13 @@ export function createAnnotations(options: AnnotationOptions) {
     content: Content,
     coordinateSpace: PointerCoordinateSpace,
   ) => {
-    const hitPoint = getHitPoint(event, content, coordinateSpace);
+    const frame = getFrameGeometry(content.doc);
+    const point = { x: event.clientX, y: event.clientY };
+    const hitPoint = coordinateSpace === "viewport" ? toDocumentPoint(frame, point) : point;
     const [hitValue] = content.overlay?.hitTest?.(hitPoint) ?? [];
     const highlight = hitValue ? annotationRepository.getByCfi(hitValue) : undefined;
     const selection = getSelectedReaderContext();
-    const pagePoint = getPagePoint(event, content, coordinateSpace);
+    const pagePoint = coordinateSpace === "content" ? toViewportPoint(frame, point) : point;
 
     open({
       highlight,
@@ -219,14 +191,14 @@ export function createAnnotations(options: AnnotationOptions) {
     });
   };
 
-  const getVisibleRangeRect = (range: Range, viewport: DOMRect) => {
+  const getVisibleRangeRect = (range: Range, viewport: { left: number; top: number; right: number; bottom: number }) => {
     let best: DOMRect | undefined;
     let bestArea = 0;
     for (const rect of Array.from(range.getClientRects())) {
-      const left = Math.max(rect.left, 0);
-      const top = Math.max(rect.top, 0);
-      const right = Math.min(rect.right, viewport.width);
-      const bottom = Math.min(rect.bottom, viewport.height);
+      const left = Math.max(rect.left, viewport.left);
+      const top = Math.max(rect.top, viewport.top);
+      const right = Math.min(rect.right, viewport.right);
+      const bottom = Math.min(rect.bottom, viewport.bottom);
       const area = Math.max(0, right - left) * Math.max(0, bottom - top);
       if (area > bestArea) {
         bestArea = area;
@@ -245,18 +217,23 @@ export function createAnnotations(options: AnnotationOptions) {
     const highlight = annotationRepository.getByCfi(detail.value);
     if (!highlight) return;
 
-    const frameBounds = getContentFrameBounds(findContentByIndex(detail.index));
-    const rangeBounds = frameBounds && detail.range
-      ? getVisibleRangeRect(detail.range, frameBounds)
-      : undefined;
-    const point = detail.point && frameBounds
-      ? { x: frameBounds.left + detail.point.x, y: frameBounds.top + detail.point.y }
-      : frameBounds && rangeBounds
-      ? {
-          x: frameBounds.left + rangeBounds.left + rangeBounds.width / 2,
-          y: frameBounds.top + rangeBounds.bottom,
-        }
-      : getViewportCenter();
+    const doc = findContentByIndex(detail.index)?.doc;
+    const frame = doc && getFrameGeometry(doc);
+    let anchor = detail.point;
+    if (!anchor && frame && frame.scaleX && frame.scaleY && detail.range) {
+      const viewport = options.getView()!.getBoundingClientRect();
+      const start = toDocumentPoint(frame, {
+        x: Math.max(frame.rect.left, viewport.left), y: Math.max(frame.rect.top, viewport.top),
+      });
+      const end = toDocumentPoint(frame, {
+        x: Math.min(frame.rect.right, viewport.right), y: Math.min(frame.rect.bottom, viewport.bottom),
+      });
+      const rect = getVisibleRangeRect(detail.range, {
+        left: start.x, top: start.y, right: end.x, bottom: end.y,
+      });
+      if (rect) anchor = { x: rect.left + rect.width / 2, y: rect.bottom };
+    }
+    const point = anchor && frame ? toViewportPoint(frame, anchor) : getViewportCenter();
 
     open({
       highlight,

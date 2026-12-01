@@ -88,17 +88,12 @@ export class SectionFrame {
   readonly #element = document.createElement("div");
   readonly #iframe = document.createElement("iframe");
   readonly #lifecycle = new AbortController();
-  readonly #contentRange = document.createRange();
+  #contentRange?: Range;
   readonly #mediaLimits = new WeakMap<StyledMedia, MediaLimits>();
   readonly #onExpand: () => void;
   #expandFrame?: number;
   #media?: StyledMedia[];
   #overlay?: Overlay;
-  #vertical = false;
-  #rtl = false;
-  #size = 0;
-  #columnCount = 1;
-  #columnStep = 0;
   #contentColumns = 1;
   #contentExtent = 1;
   #direction: SectionDirection = {
@@ -108,7 +103,6 @@ export class SectionFrame {
   };
   #layout?: SectionLayout;
   #navigationCue?: SVGElement;
-  #destroyed = false;
 
   constructor({ onExpand }: SectionFrameOptions) {
     this.#onExpand = onExpand;
@@ -130,6 +124,7 @@ export class SectionFrame {
     });
     Object.assign(this.#iframe.style, {
       border: "0",
+      flex: "0 0 auto",
       display: "none",
       height: "100%",
       overflow: "hidden",
@@ -138,6 +133,7 @@ export class SectionFrame {
   }
 
   get element() { return this.#element; }
+  get signal() { return this.#lifecycle.signal; }
 
   get document() {
     const doc = this.#iframe.contentDocument;
@@ -145,14 +141,14 @@ export class SectionFrame {
     return doc;
   }
 
-  get columnCount() { return this.#columnCount; }
-  get columnStep() { return this.#columnStep; }
+  get columnCount() { return this.#layout?.kind === "columns" ? this.#layout.columnCount : 1; }
+  get columnStep() { return this.#layout?.kind === "columns" ? this.#layout.columnStep : 0; }
   get contentColumns() { return this.#contentColumns; }
   get direction() { return this.#direction; }
   get margin() { return this.#layout?.margin ?? 0; }
   get extent() {
     return this.#layout?.kind === "columns"
-      ? this.#contentColumns * this.#columnStep
+      ? this.#contentColumns * this.columnStep
       : this.#contentExtent;
   }
 
@@ -166,8 +162,7 @@ export class SectionFrame {
       const direction = getDirection(doc);
       this.#direction = direction;
       this.#iframe.style.display = "none";
-      this.#vertical = direction.vertical;
-      this.#rtl = direction.rtl;
+      this.#contentRange = doc.createRange();
       this.#contentRange.selectNodeContents(doc.body);
 
       const layout = resolveLayout?.(direction);
@@ -209,18 +204,17 @@ export class SectionFrame {
 
   #renderScrolled({ gap, columnWidth }: ScrolledSectionLayout, notify: boolean) {
     const doc = this.document;
-    this.#iframe.style.flex = "0 0 auto";
     this.#element.style.justifyContent = "center";
     this.#element.style.alignItems = "center";
     setStylesImportant(doc.documentElement, {
       "box-sizing": "border-box",
       "column-width": "auto",
       "height": "auto",
-      "padding": this.#vertical ? `${gap}px 0` : `0 ${gap}px`,
+      "padding": this.#direction.vertical ? `${gap}px 0` : `0 ${gap}px`,
       "width": "auto",
     });
     setStylesImportant(doc.body, {
-      [this.#vertical ? "max-height" : "max-width"]: `${columnWidth}px`,
+      [this.#direction.vertical ? "max-height" : "max-width"]: `${columnWidth}px`,
       "margin": "auto",
     });
     this.#setMediaSize();
@@ -228,10 +222,7 @@ export class SectionFrame {
   }
 
   #columnize(layout: PaginatedSectionLayout, notify: boolean) {
-    const { width, height, gap, columnWidth, columnCount, columnStep } = layout;
-    this.#size = this.#vertical ? height : width;
-    this.#columnCount = columnCount;
-    this.#columnStep = columnStep;
+    const { width, height, gap, columnWidth } = layout;
 
     const doc = this.document;
     setStylesImportant(doc.documentElement, {
@@ -252,7 +243,7 @@ export class SectionFrame {
       "min-width": "none",
       "overflow": "hidden",
       "overflow-wrap": "break-word",
-      "padding": this.#vertical ? `${gap / 2}px 0` : `0 ${gap / 2}px`,
+      "padding": this.#direction.vertical ? `${gap / 2}px 0` : `0 ${gap / 2}px`,
       "position": "static",
     });
     setStylesImportant(doc.body, {
@@ -286,10 +277,10 @@ export class SectionFrame {
       setStylesImportant(element, {
         "box-sizing": "border-box",
         "break-inside": "avoid",
-        "max-height": this.#vertical
+        "max-height": this.#direction.vertical
           ? validLimit(maxHeight) ? maxHeight : "100%"
           : `${Math.max(0, height - margin * 2)}px`,
-        "max-width": this.#vertical
+        "max-width": this.#direction.vertical
           ? `${Math.max(0, width - margin * 2)}px`
           : validLimit(maxWidth) ? maxWidth : "100%",
         "object-fit": "contain",
@@ -298,7 +289,7 @@ export class SectionFrame {
   }
 
   #scheduleExpand() {
-    if (this.#destroyed || this.#expandFrame !== undefined) return;
+    if (this.#lifecycle.signal.aborted || this.#expandFrame !== undefined) return;
     this.#expandFrame = requestAnimationFrame(() => {
       this.#expandFrame = undefined;
       this.expand();
@@ -306,36 +297,34 @@ export class SectionFrame {
   }
 
   expand(notify = true) {
-    if (this.#destroyed || !this.#layout) return;
+    if (!this.#contentRange || !this.#layout) return;
     const previousExtent = this.extent;
     const { documentElement } = this.document;
     if (this.#layout.kind === "columns") {
-      const side = this.#vertical ? "height" : "width";
-      const otherSide = this.#vertical ? "width" : "height";
+      const side = this.#direction.vertical ? "height" : "width";
+      const otherSide = this.#direction.vertical ? "width" : "height";
       const contentRect = this.#contentRange.getBoundingClientRect();
       const rootRect = documentElement.getBoundingClientRect();
-      const contentStart = this.#vertical ? 0
-        : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left;
+      const contentStart = this.#direction.vertical ? 0
+        : this.#direction.rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left;
       const contentSize = contentStart + contentRect[side];
-      this.#contentColumns = Math.max(1, Math.ceil(contentSize / this.#columnStep));
-      const pageCount = Math.ceil(this.#contentColumns / this.#columnCount);
-      const expandedSize = pageCount * this.#size;
+      this.#contentColumns = Math.max(1, Math.ceil(contentSize / this.columnStep));
+      const pageCount = Math.ceil(this.#contentColumns / this.columnCount);
+      const expandedSize = pageCount * this.#layout[side];
       this.#element.style.padding = "0";
       this.#iframe.style[side] = `${expandedSize}px`;
-      this.#iframe.style.flex = `0 0 ${expandedSize}px`;
       this.#element.style[side] = `${this.extent}px`;
       this.#element.style.justifyContent = "flex-start";
       this.#element.style.alignItems = "flex-start";
       this.#iframe.style[otherSide] = "100%";
       this.#element.style[otherSide] = "100%";
-      documentElement.style[side] = `${this.#size}px`;
     } else {
-      const side = this.#vertical ? "width" : "height";
-      const otherSide = this.#vertical ? "height" : "width";
+      const side = this.#direction.vertical ? "width" : "height";
+      const otherSide = this.#direction.vertical ? "height" : "width";
       const expandedSize = documentElement.getBoundingClientRect()[side];
       const { margin } = this.#layout;
       this.#contentExtent = expandedSize + margin * 2;
-      const padding = this.#vertical ? `0 ${margin}px` : `${margin}px 0`;
+      const padding = this.#direction.vertical ? `0 ${margin}px` : `${margin}px 0`;
       this.#element.style.padding = padding;
       this.#iframe.style[side] = `${expandedSize}px`;
       this.#element.style[side] = `${expandedSize}px`;
@@ -362,14 +351,14 @@ export class SectionFrame {
       const height = this.#iframe.clientHeight;
       if (this.#layout?.kind !== "columns") return new DOMRect(0, 0, width, height);
       const { gap, columnStep } = this.#layout;
-      const center = this.#vertical ? (rect.top + rect.bottom) / 2
-        : this.#rtl ? width - (rect.left + rect.right) / 2 : (rect.left + rect.right) / 2;
+      const center = this.#direction.vertical ? (rect.top + rect.bottom) / 2
+        : this.#direction.rtl ? width - (rect.left + rect.right) / 2 : (rect.left + rect.right) / 2;
       const start = Math.floor(center / columnStep) * columnStep;
       const inlineStart = start + gap / 2;
       const inlineSize = columnStep - gap;
-      return this.#vertical
+      return this.#direction.vertical
         ? new DOMRect(0, inlineStart, width, inlineSize)
-        : new DOMRect(this.#rtl ? width - inlineStart - inlineSize : inlineStart,
+        : new DOMRect(this.#direction.rtl ? width - inlineStart - inlineSize : inlineStart,
             0, inlineSize, height);
     };
     Object.assign(this.#overlay.element.style, {
@@ -386,18 +375,20 @@ export class SectionFrame {
 
   mapRect(rect: DOMRect): MappedRect {
     if (this.#layout?.kind !== "columns") {
-      const size = this.#element.getBoundingClientRect()[this.#vertical ? "width" : "height"];
+      const size = this.#element.getBoundingClientRect()[this.#direction.vertical ? "width" : "height"];
       const margin = this.#layout?.margin ?? 0;
-      if (this.#vertical) {
+      if (this.#direction.vertical) {
         return this.#direction.writingMode === "vertical-rl"
           ? { left: size - rect.right - margin, right: size - rect.left - margin }
           : { left: rect.left + margin, right: rect.right + margin };
       }
       return { left: rect.top + margin, right: rect.bottom + margin };
     }
-    const pixelSize = Math.ceil(this.#contentColumns / this.#columnCount) * this.#size;
-    if (this.#vertical) return { left: rect.top, right: rect.bottom };
-    if (this.#rtl) return { left: pixelSize - rect.right, right: pixelSize - rect.left };
+    if (this.#direction.vertical) return { left: rect.top, right: rect.bottom };
+    if (this.#direction.rtl) {
+      const width = Math.ceil(this.#contentColumns / this.columnCount) * this.#layout.width;
+      return { left: width - rect.right, right: width - rect.left };
+    }
     return rect;
   }
 
@@ -423,11 +414,11 @@ export class SectionFrame {
     const { gap } = this.#layout;
 
     let { height, left, top, width } = targetRect;
-    if (this.#vertical) {
+    if (this.#direction.vertical) {
       width = Math.max(width, lineHeight);
       left -= Math.max(0, width - targetRect.width) / 2;
       if (this.#layout.kind === "columns") {
-        top = Math.floor(Math.max(0, targetRect.top) / this.#columnStep) * this.#columnStep
+        top = Math.floor(Math.max(0, targetRect.top) / this.columnStep) * this.columnStep
           + gap / 2;
         height = this.#layout.columnWidth;
       } else {
@@ -438,7 +429,7 @@ export class SectionFrame {
       height = Math.max(height, lineHeight);
       top -= Math.max(0, height - targetRect.height) / 2;
       if (this.#layout.kind === "columns") {
-        left = Math.floor(Math.max(0, targetRect.left) / this.#columnStep) * this.#columnStep
+        left = Math.floor(Math.max(0, targetRect.left) / this.columnStep) * this.columnStep
           + gap / 2;
         width = this.#layout.columnWidth;
       } else {
@@ -476,15 +467,15 @@ export class SectionFrame {
   }
 
   destroy() {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
+    if (this.#lifecycle.signal.aborted) return;
     this.#lifecycle.abort(new DOMException("Section frame destroyed", "AbortError"));
     if (this.#expandFrame !== undefined) cancelAnimationFrame(this.#expandFrame);
     this.#navigationCue?.remove();
+    this.#navigationCue = undefined;
+    this.#contentRange = undefined;
     this.#media = undefined;
     this.#overlay = undefined;
   }
-
 }
 
 function validLimit(value: string) {

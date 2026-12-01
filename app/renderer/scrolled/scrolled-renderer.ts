@@ -8,8 +8,6 @@ import {
     easeOutQuad,
     fractionAnchor,
     getAnchorRect,
-    getFractionTarget,
-    getRectTarget,
     isFractionAnchor,
     NavigationTransaction,
     resolveSectionAnchor,
@@ -22,11 +20,9 @@ import {
     type RelocationReason,
 } from '../shared/navigation'
 import { isAtScrolledBookEdge, planScrolledNavigation } from './scrolled-navigation'
-import { resolveScrolledLocation, scrolledReadingEdge } from './scrolled-visible-location'
 import { ScrollCoordinator } from './scroll-coordinator'
 import { ScrolledTrack } from './scrolled-track'
 import {
-    sameSectionDirection,
     SectionFrame,
     type SectionDirection,
 } from '../shared/section-frame'
@@ -135,8 +131,6 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
             layout: () => this.#layoutEntries(),
             layoutFor: direction => this.#beforeRender(direction),
             layoutRevision: () => this.#layoutRevision,
-            canJoinWindow: (current, candidate) =>
-                sameSectionDirection(current.direction, candidate.direction),
             navigation: this.#navigation,
             restoreViewport: offset => this.#restoreViewport(offset),
             scheduleRender: () => this.#scheduleRender(),
@@ -274,6 +268,9 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     get continuous() {
         return supportsContinuousSpine(this.#bookDir, this.#rtl, this.#vertical)
     }
+    get reversed() {
+        return this.#writingMode === 'vertical-rl'
+    }
     get scrollProp() {
         return this.#vertical ? 'scrollLeft' as const : 'scrollTop' as const
     }
@@ -309,8 +306,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     }
     #entryAtReadingEdge() {
         if (!this.continuous) return this.#spine.entryForView()
-        const edge = scrolledReadingEdge(this.start, this.#margin)
-        return this.#spine.findAt(edge)
+        return this.#spine.findAt(Math.max(0, this.start + this.#margin))
     }
     #entryOffset(entry = this.#spine.entryForView()) {
         return this.#spine.entryOffset(entry)
@@ -323,27 +319,20 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
         if (this.#destroyed) return false
         const element = this.#container
         const { scrollProp } = this
-        if (this.#writingMode === 'vertical-rl') offset = -offset
+        if (this.reversed) offset = -offset
         const moved = element[scrollProp] !== offset
         const commit = () => {
             if (this.#destroyed) return false
-            const location = resolveScrolledLocation({
-                continuous: this.continuous,
-                current: this.#spine.entryForView(),
-                entryOffset: entry => this.#entryOffset(entry),
-                findAt: value => this.#spine.findAt(value),
-                margin: this.#margin,
-                range: entry => this.#scrolledViewport.readingRange(
-                    entry.view.document, this.#margin, entry.view.direction.writingMode),
-                start: this.start,
-                viewportSize: this.size,
-            })
-            if (!location) return false
-
-            const { entry, fraction, range, size: viewportSize } = location
-            const position = resolveReadingPosition(
-                createReadingPosition(entry.index, fraction, range), preferred)
-            this.#activateEntry(this.#spine.entries.find(candidate => candidate.index === position.index) ?? entry)
+            const entry = this.#entryAtReadingEdge()
+            if (!entry) return false
+            const fraction = (this.start + this.#margin - this.#entryOffset(entry)) / entry.view.extent
+            const range = !preferred?.range && (!preferred || preferred.index === entry.index)
+                ? this.#scrolledViewport.readingRange(entry.view.document, this.#margin, this.#writingMode)
+                : undefined
+            const position = resolveReadingPosition(createReadingPosition(entry.index, fraction, range), preferred)
+            const active = preferred ? this.#spine.entries.find(item => item.index === preferred.index) : entry
+            if (!active) return false
+            this.#activateEntry(active)
             this.#position = position
             if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
                 this.#targetAnchor = position.range ?? fractionAnchor(position.fraction)
@@ -351,7 +340,7 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
             const detail: RelocateDetail = {
                 ...position,
                 reason,
-                size: viewportSize,
+                size: Math.min(1, this.size / active.view.extent),
             }
             this.dispatchEvent(new CustomEvent('relocate', { detail }))
             if (this.continuous) this.#spine.scheduleCache()
@@ -391,36 +380,24 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
             ...(reason === 'anchor' && this.#position?.index === entry.index
                 ? { fraction: this.#position.fraction } : {}),
         }
-        if (isFractionAnchor(anchor)) return this.#scrollTo(getFractionTarget(
-            this.#entryOffset(entry), entry.view.extent, anchor.fraction), reason, false,
-            { ...preferred, fraction: anchor.fraction })
-
-        preferred.range = anchorRange(anchor)
+        if (isFractionAnchor(anchor)) {
+            const offset = this.#entryOffset(entry) + anchor.fraction * entry.view.extent - this.#margin
+            return this.#scrollTo(Math.max(0, offset), reason, false, { ...preferred, fraction: anchor.fraction })
+        }
 
         const rect = getAnchorRect(uncollapseRange(anchor))
-        // if anchor is an element or a range
-        if (rect) {
-            if (!this.#vertical) {
-                const target = this.#scrolledViewport.anchorTarget(
-                    entry.view.document, rect, this.#margin)
-                if (target) {
-                    if (reason !== 'anchor' && target.visible) {
-                        return this.#scrollTo(
-                            this.#container[this.scrollProp], reason, false, preferred)
-                    }
-                    return this.#scrollTo(target.offset, reason, false, preferred)
-                }
-            }
-            const offset = getRectTarget(this.#entryOffset(entry),
-                entry.view.mapRect(rect).left, this.#margin)
-            return this.#scrollTo(offset, reason, false, preferred)
-        }
-        return false
+        const target = rect && this.#scrolledViewport.anchorTarget(
+            entry.view.document, rect, this.#margin, this.#writingMode)
+        if (!target) return false
+        preferred.range = anchorRange(anchor)
+        preferred.fraction ??= (target.offset + this.#margin - this.#entryOffset(entry)) / entry.view.extent
+        return this.#scrollTo(reason !== 'anchor' && target.visible ? this.start : target.offset,
+            reason, false, preferred)
     }
     #navigationState() {
         return {
-            atBookEnd: this.#adjacentIndex(1) == null,
-            atBookStart: this.#adjacentIndex(-1) == null,
+            atBookEnd: this.#spine.nextOutsideWindow(1) == null,
+            atBookStart: this.#spine.nextOutsideWindow(-1) == null,
             end: this.end,
             extent: this.viewSize,
             size: this.size,
@@ -431,8 +408,8 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
         revision = this.#navigation.revision,
         reason: RelocationReason = select ? 'selection' : 'navigation') {
         const hasFocus = this.#spine.currentView?.document?.hasFocus()
-        const entry = await this.#spine.prepare(index)
-        if (this.#destroyed || revision !== this.#navigation.revision) return false
+        const entry = await this.#spine.prepare(index, revision)
+        if (!entry || this.#destroyed || revision !== this.#navigation.revision) return false
         this.#activateEntry(entry)
         const resolvedAnchor = resolveSectionAnchor(anchor, entry.view.document)
         const landed = await this.#scrollToAnchor(resolvedAnchor, reason, entry)
@@ -470,16 +447,8 @@ export class ScrolledRenderer extends HTMLElement implements ReflowableRenderer 
     get atEnd() {
         return isAtScrolledBookEdge(this.#navigationState(), 1)
     }
-    #adjacentIndex(dir: -1 | 1) {
-        return this.#spine.adjacent(
-            this.#spine.entryForView()?.index ?? this.#position?.index ?? -1, dir)
-    }
     #crossCacheWindow(dir: -1 | 1, reason: RelocationReason = 'scroll') {
-        const boundary = this.continuous
-            ? (dir < 0 ? this.#spine.first : this.#spine.last)?.index
-            : this.#spine.entryForView()?.index ?? this.#position?.index
-        if (boundary == null) return
-        const index = this.#spine.adjacent(boundary, dir)
+        const index = this.#spine.nextOutsideWindow(dir)
         if (index == null) return
         return this.#goTo({
             index,

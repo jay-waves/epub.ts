@@ -1,3 +1,5 @@
+import { READER_SCRIPT_FONT_STACKS } from "../styles/book-styles";
+
 type TypographyProfile =
   | "latin"
   | "cyrillic"
@@ -85,22 +87,20 @@ const TYPOGRAPHY_CSS = `
 `;
 
 export function enhanceTypography(doc: Document) {
-  const explicitProfileElements = Array.from(
-    doc.querySelectorAll<HTMLElement>("[lang], [xml\\:lang]"),
-  ).flatMap((element) => {
-    const profile = profileFromLanguage(getElementLanguage(element));
-    if (!profile) return [];
-    applyTypographyProfile(element, profile);
-    return [element];
-  });
-
   const root = doc.documentElement;
-  const declaredProfile = profileFromLanguage(getElementLanguage(root))
-    ?? profileFromLanguage(doc.body ? getElementLanguage(doc.body) : null);
-  const inferredProfile = declaredProfile ?? inferChineseProfile(doc.body?.textContent ?? "");
+  const rootProfile = profileFromLanguage(getElementLanguage(root))
+    ?? profileFromLanguage(getElementLanguage(doc.body))
+    ?? inferChineseProfile(doc.body?.textContent ?? "");
+  if (rootProfile) applyTypographyProfile(root, rootProfile);
 
-  if (inferredProfile) applyTypographyProfile(root, inferredProfile);
-  if (!inferredProfile && explicitProfileElements.length === 0) return;
+  let hasProfile = Boolean(rootProfile);
+  for (const element of root.querySelectorAll<HTMLElement>("[lang], [xml\\:lang]")) {
+    const profile = profileFromLanguage(getElementLanguage(element));
+    if (!profile) continue;
+    applyTypographyProfile(element, profile);
+    hasProfile = true;
+  }
+  if (!hasProfile) return;
 
   if (!doc.head.querySelector(`style[${TYPOGRAPHY_STYLE_ATTRIBUTE}]`)) {
     const style = doc.createElement("style");
@@ -127,7 +127,7 @@ function applyTypographyProfile(element: HTMLElement, profile: TypographyProfile
   element.style.setProperty("--reader-font-sans", `var(--reader-config-font-sans), ${fonts.sans}`);
 }
 
-function getElementLanguage(element: Element | null): string | null {
+export function getElementLanguage(element: Element | null): string | null {
   return element?.getAttribute("lang")
     ?? element?.getAttributeNS("http://www.w3.org/XML/1998/namespace", "lang")
     ?? element?.getAttribute("xml:lang")
@@ -176,4 +176,3 @@ function inferChineseProfile(content: string): TypographyProfile | null {
 
   return traditionalScore > simplifiedScore * 1.15 ? "zh-hant" : "zh-hans";
 }
-import { READER_SCRIPT_FONT_STACKS } from "../styles/book-styles";

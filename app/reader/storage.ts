@@ -5,6 +5,7 @@ import type {
 import type { Location } from "./navigation";
 import type { ViewerMetadata } from "../platform/types";
 
+export type PositionToSave = Pick<Location, "cfi" | "fraction">;
 export type BookStorage = { key: string; metadata: ViewerMetadata };
 
 let pendingPositionWrite = Promise.resolve();
@@ -28,10 +29,10 @@ export async function getSavedPosition({ key, metadata }: BookStorage) {
   return metadata.read<SavedReadingPosition>(getBookPositionKey(key));
 }
 
-export function saveReadingPosition(storage: BookStorage, detail: Location) {
+export function saveReadingPosition(storage: BookStorage, { cfi, fraction }: PositionToSave) {
   return updateBookPosition(storage, (previous) => ({
-    cfi: detail.cfi,
-    fraction: detail.fraction,
+    cfi,
+    fraction,
     settings: previous?.settings,
   }));
 }

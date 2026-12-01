@@ -28,7 +28,10 @@ flowchart TD
 `app/epub/book.ts` retains the current ZIP source until book destruction. URL
 opening fetches a Blob directly. ZIP readers disable zip.js workers per instance.
 The parser loads sections lazily and rewrites XHTML, CSS, and SVG dependencies into cached Blob URLs.
-Active sections pin their resource trees; unloading releases those pins.
+Section loads reserve a resource pin before awaiting a shared URL. A failed load
+releases its reservation. Unloading a frame releases its successful acquisition.
+SVG image and use references participate in the same dependency tree. The loader
+schedules inline CSS rewrites only for styles containing a URL or import candidate.
 
 `SectionFrame` loads a hidden iframe with `sandbox="allow-same-origin"` (without
 scripts), runs document preparation, waits for fonts, measures writing direction
@@ -36,9 +39,9 @@ and layout, then observes expansion. Synchronous and asynchronous initialization
 failures must both settle its loading promise. Destroy aborts loading, cancels
 scheduled expansion, and releases document references.
 
-Typography sets language and preserves publisher fixed layout by skipping
-reflowable enhancement for fixed documents. Reflowable preparation starts font
-loading, conditionally loads MathJax and highlight.js, applies font mapping,
+Typography derives direction from the document language, using book metadata as a
+fallback. Fixed documents retain their publisher layout. Reflowable preparation
+starts font loading, conditionally loads MathJax and highlight.js, applies font mapping,
 semantics, tables, footnotes, images, and reader styles, and waits for fonts.
 Each frame runs the preparation pipeline once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed
@@ -53,7 +56,7 @@ prove all images have reached their final dimensions.
 | --- | --- |
 | Paginated | Continuous column track across sections; `prev`/`next` move one column, `prevPage`/`nextPage` move the visible column count. |
 | Scrolled | Continuous section track; screen movement is a viewport-sized scroll, not a discrete page number. |
-| Fixed | Publication-defined pages scale to fit. A replacement spread commits only after its frames load, so a failed load keeps the current spread visible. |
+| Fixed | Publication-defined pages scale to fit. A replacement spread commits and announces its documents only after all requested pages load. A failed load keeps the current spread visible. |
 
 `ReaderView` loads the selected renderer on demand. Paginated and scrolled modes share
 `ReflowableSpine` for loading, styles, and virtual section windows. Each renderer
@@ -78,6 +81,12 @@ document lifetime. Cache preparation can run asynchronously in both directions.
 Reconciliation uses layout/viewport snapshots, generation and membership revisions,
 and a navigation-safe commit. Waiting work rechecks ownership after waking.
 Cache scheduling uses animation frames and must never restart after destruction.
+Styles also apply to staged frames. A frame measured against an older layout
+revision is measured again when it joins the window. Prefetch stops at changes
+in writing direction. Distant navigation stages the destination before replacing
+the visible window and checks its revision at commit.
+Page turns count measured content columns and clamp to the first or last column
+at book boundaries.
 
 ## Positions and cancellation
 
@@ -104,8 +113,11 @@ understands exclusion, not mode-specific geometry.
 
 Mode switching is serialized. Prepare a hidden replacement renderer and navigate
 it to the semantic target before swapping the active renderer. Failure destroys
-the replacement and retains the old renderer; success detaches and destroys the
-old one. Without an exact CFI, retain the section fraction.
+the replacement and retains the old renderer and input mode. Each document is
+prepared for its owning renderer's mode. Content observers bind after the new
+renderer becomes active. Destroying the view aborts both renderers, including
+pending document preparation. An unusable CFI falls back to the original section
+fraction in the replacement document.
 
 Scrolled boundaries use `contentExtent` with a 2 CSS pixel tolerance.
 `physicalExtent` includes trailing alignment space and must not affect progress
@@ -122,7 +134,7 @@ the dismissing gesture. Content ownership resolves controls, links, annotations,
 zoomable images, then ordinary content. Generic focusability is a fallback and
 must not hide link semantics. Retain the strongest claim through gesture end.
 Escape from the reader shell or a section closes the image zoom, including
-during its opening transition.
+during loading, decoding, and the opening transition.
 
 Selection takes priority over page gestures. Secondary press with a selection
 opens its context menu without starting a drag; primary selection movement suppresses
@@ -130,7 +142,10 @@ the following click. Double-click cancels a pending single-click turn. Selection
 following requires active primary selection in the current document. Release,
 cancel, context menu, and blur terminate delayed work.
 
-Input translates spatial directions into reading-order commands before navigation.
+Frame coordinates are projected through the iframe scale for taps, menus, and
+annotation hits. Annotation hit testing ignores search decorations. Direct
+panning follows the physical scroll axis. Reading-order commands use the active
+renderer’s scroll direction.
 Right-button page dragging advances left/up and returns right/down, with horizontal
 reversal for RTL. Release needs 40 CSS pixels and a dominant axis at least 1.2 times
 the other; grab feedback begins after 150 ms or 8 pixels. Escape, blur, lost capture,
@@ -138,7 +153,8 @@ extra buttons, overlays, and section unload cancel it. Quick right clicks retain
 context menus. Controls and other semantic owners retain priority.
 
 Annotations retain logical CFI identities across remounts, not live DOM Ranges.
-Relocation is the persistence boundary. Saves capture both book generation and edit
+Relocation is the persistence boundary. Debounced and queued position writes hold
+only the CFI and progress fraction from the relocation. Annotation saves capture both book generation and edit
 revision: a completed save must not clear later edits or another book's state.
 
 ## Search

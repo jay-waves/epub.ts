@@ -23,9 +23,9 @@ import {
 const state = (turn: number): PaginatedNavigationState => ({
   atBookEnd: false,
   atBookStart: false,
-  edgeTurns: 3,
+  firstTurn: 1,
   turn,
-  turns: 10,
+  lastTurn: 8,
 });
 
 test("paginated navigation steps by one column by default", () => {
@@ -43,25 +43,34 @@ test("paginated navigation can advance by a whole spread", () => {
 });
 
 test("whole-spread navigation clamps at the cache edge", () => {
-  assert.deepEqual(planPaginatedNavigation(state(8), 1, 3), {
+  assert.deepEqual(planPaginatedNavigation(state(7), 1, 3), {
     kind: "turn-and-cross",
-    turn: 9,
+    turn: 8,
     turnsAfterCross: 1,
   });
 });
 
 test("whole-spread navigation preserves turns beyond the cache edge", () => {
-  assert.deepEqual(planPaginatedNavigation(state(9), 1, 3), {
+  assert.deepEqual(planPaginatedNavigation(state(8), 1, 3), {
     kind: "turn-and-cross",
-    turn: 9,
+    turn: 8,
     turnsAfterCross: 2,
   });
 });
 
 test("backward navigation preserves turns beyond the cache edge", () => {
-  assert.deepEqual(planPaginatedNavigation(state(0), -1, 3), {
+  assert.deepEqual(planPaginatedNavigation(state(1), -1, 3), {
     kind: "turn-and-cross",
-    turn: 0,
+    turn: 1,
     turnsAfterCross: 2,
   });
+});
+
+test("a full spread near either book edge lands on content and omits the alignment reserve", () => {
+  assert.deepEqual(planPaginatedNavigation({ ...state(7), atBookEnd: true }, 1, 3),
+    { kind: "turn", turn: 8 });
+  assert.deepEqual(planPaginatedNavigation({ ...state(2), atBookStart: true }, -1, 3),
+    { kind: "turn", turn: 1 });
+  assert.deepEqual(planPaginatedNavigation({ ...state(8), atBookEnd: true }, 1),
+    { kind: "book-edge" });
 });

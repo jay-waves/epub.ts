@@ -1,7 +1,7 @@
 import { Overlay } from './shared/overlay.js'
 import type { OverlayDraw, OverlayDrawOptions } from './shared/overlay.js'
 import { AnnotationCache } from './shared/annotation-cache.js'
-import { rangeBelongsToDocument, readingEdgeRange, resolveSemanticTarget } from './shared/navigation.js'
+import { fractionAnchor, rangeBelongsToDocument, readingEdgeRange, resolveSemanticTarget } from './shared/navigation.js'
 import type {
     DocumentAnchorResolver,
     RelocateDetail,
@@ -136,21 +136,20 @@ type ViewEvents = {
 
 export class ReaderView extends HTMLElement {
     #root = this.attachShadow({ mode: 'closed' })
-    #events?: AbortController
-    #contents = new Map<Document, AbortController>()
+    #contents = new WeakMap<Document, AbortController>()
     #annotations = new AnnotationCache<ReaderAnnotation>()
     #destroyed = false
     #opened = false
     #decorations = new Map<number, Map<string, Decoration>>()
     #announcedOverlays = new WeakSet<Overlay>()
-    #rendererEvents = new WeakMap<Renderer, AbortController>()
+    #rendererEvents = new Map<Renderer, AbortController>()
     #relocations = new WeakMap<Renderer, RelocateDetail>()
     #styles?: RendererStyles
     #switch: Promise<void> = Promise.resolve()
     book?: Book
     navigation?: ViewNavigation
     renderer!: Renderer
-    enhanceRenderedDocument?: (doc: Document, index: number, signal: AbortSignal) => Promise<void> | void
+    enhanceRenderedDocument?: (doc: Document, index: number, signal: AbortSignal, mode: RenderMode) => Promise<void> | void
 
     get renderMode() {
         return this.renderer?.mode ?? 'paginated'
@@ -158,16 +157,21 @@ export class ReaderView extends HTMLElement {
     async open(book: Book, navigation: ViewNavigation) {
         if (this.#opened) throw new Error('A renderer view can only open one book')
         this.#opened = true
-        this.#events = new AbortController()
-        const { signal } = this.#events
+        if (this.#destroyed) throw new DOMException('View destroyed', 'AbortError')
         this.book = book
         this.navigation = navigation
 
-        this.renderer = await createRenderer(rendererModeForBook(book))
-        if (this.#destroyed) throw new DOMException('View destroyed', 'AbortError')
-        this.#wireRenderer(this.renderer, signal)
-        await this.renderer.open(book)
-        this.#root.append(this.renderer)
+        const renderer = this.#ownRenderer(await createRenderer(rendererModeForBook(book)))
+        this.renderer = renderer
+        try {
+            if (this.#styles) renderer.setStyles?.(this.#styles)
+            await renderer.open(book)
+            if (this.#destroyed) throw new DOMException('View destroyed', 'AbortError')
+            this.#root.append(renderer)
+        } catch (error) {
+            this.#disposeRenderer(renderer)
+            throw error
+        }
     }
     observeContent(bind: (content: ContentDocument, signal: AbortSignal) => void, signal: AbortSignal) {
         const attach = (content: ContentDocument) => {
@@ -178,15 +182,22 @@ export class ReaderView extends HTMLElement {
         this.addEventListener('section-load', event => attach(event.detail), { signal })
         this.renderer?.getContents().forEach(attach)
     }
-    #wireRenderer(renderer: Renderer, signal: AbortSignal) {
+    #ownRenderer(renderer: Renderer) {
+        if (this.#destroyed) {
+            renderer.destroy()
+            throw new DOMException('View destroyed', 'AbortError')
+        }
         const events = new AbortController()
         this.#rendererEvents.set(renderer, events)
-        const rendererSignal = AbortSignal.any([signal, events.signal])
+        const rendererSignal = events.signal
         renderer.beforeRenderDocument = async (doc, index) => {
+            rendererSignal.throwIfAborted()
             const content = new AbortController()
             this.#contents.set(doc, content)
             try {
-                await this.enhanceRenderedDocument?.(doc, index, content.signal)
+                const lifetime = AbortSignal.any([rendererSignal, content.signal])
+                await this.enhanceRenderedDocument?.(doc, index, lifetime, renderer.mode)
+                lifetime.throwIfAborted()
             } catch (error) {
                 content.abort()
                 if (this.#contents.get(doc) === content) this.#contents.delete(doc)
@@ -194,9 +205,10 @@ export class ReaderView extends HTMLElement {
             }
         }
         renderer.setAttribute('exportparts', 'filter')
-        renderer.addEventListener('section-load', event =>
-            this.#onLoad((event as CustomEvent<{ doc: Document, index: number }>).detail),
-        { signal: rendererSignal })
+        renderer.addEventListener('section-load', event => {
+            if (renderer === this.renderer)
+                this.#emit('section-load', (event as CustomEvent<ContentDocument>).detail)
+        }, { signal: rendererSignal })
         renderer.addEventListener('section-unload', event =>
             this.#onUnload((event as CustomEvent<{ doc: Document }>).detail),
         { signal: rendererSignal })
@@ -215,6 +227,19 @@ export class ReaderView extends HTMLElement {
             }>).detail
             detail.attach(this.#createOverlay(detail, renderer))
         }, { signal: rendererSignal })
+        return renderer
+    }
+    #disposeRenderer(renderer: Renderer) {
+        const events = this.#rendererEvents.get(renderer)
+        if (!events) return
+        this.#rendererEvents.delete(renderer)
+        this.#relocations.delete(renderer)
+        try {
+            renderer.destroy()
+        } finally {
+            events.abort()
+            renderer.remove()
+        }
     }
     setRenderMode(mode: Exclude<RenderMode, 'fixed'>, configure?: (renderer: Renderer) => void) {
         this.#switch = this.#switch.catch(() => {}).then(() =>
@@ -232,48 +257,45 @@ export class ReaderView extends HTMLElement {
         current.capturePosition?.()
         const target = this.#readingTarget(current)
         current.cancelNavigation?.()
-        const next = await createRenderer(mode)
-        if (this.#destroyed) {
-            next.destroy()
-            throw new DOMException('View destroyed', 'AbortError')
-        }
-        this.#copyRendererAttributes(current, next)
-        configure?.(next)
-        if (this.#styles) next.setStyles?.(this.#styles)
-        this.#wireRenderer(next, this.#events!.signal)
-        const { width, height } = this.getBoundingClientRect()
-        Object.assign(next.style, {
-            position: 'fixed',
-            left: '-100000px',
-            top: '0',
-            width: `${width}px`,
-            height: `${height}px`,
-            visibility: 'hidden',
-        })
-        this.#root.append(next)
+        const next = this.#ownRenderer(await createRenderer(mode))
         try {
+            this.#copyRendererAttributes(current, next)
+            configure?.(next)
+            if (this.#styles) next.setStyles?.(this.#styles)
+            const { width, height } = this.getBoundingClientRect()
+            Object.assign(next.style, {
+                position: 'fixed',
+                left: '-100000px',
+                top: '0',
+                width: `${width}px`,
+                height: `${height}px`,
+                visibility: 'hidden',
+            })
+            this.#root.append(next)
             await next.open(this.book!)
-            if (target) await next.goTo(target)
+            if (target) {
+                await next.goTo(target)
+                if (!this.#relocations.has(next) && typeof target.anchor === 'object'
+                    && target.anchor.kind === 'reading-position')
+                    await next.goTo({ index: target.index, anchor: target.anchor.fallback })
+                if (!this.#relocations.has(next) && !this.#destroyed)
+                    throw new Error('Could not position the replacement renderer')
+            }
             if (this.#destroyed) throw new DOMException('View destroyed', 'AbortError')
         } catch (error) {
-            next.destroy()
-            this.#rendererEvents.get(next)?.abort()
-            this.#rendererEvents.delete(next)
-            next.remove()
+            this.#disposeRenderer(next)
             throw error
         }
 
         this.renderer = next
         this.navigation!.attach(next)
-        for (const { index, overlay } of next.getContents()) {
-            if (overlay) this.#announceOverlay(overlay, index)
+        for (const { doc, index, overlay } of next.getContents()) {
+            this.#emit('section-load', { doc, index })
+            if (overlay) this.#announceOverlay(doc, overlay, index)
         }
         for (const property of ['position', 'left', 'top', 'width', 'height', 'visibility'])
             next.style.removeProperty(property)
-        current.destroy()
-        this.#rendererEvents.get(current)?.abort()
-        this.#rendererEvents.delete(current)
-        current.remove()
+        this.#disposeRenderer(current)
         const relocation = this.#relocations.get(next)
         if (relocation) this.#emit('relocate', { ...relocation, reason: 'anchor' })
     }
@@ -281,19 +303,12 @@ export class ReaderView extends HTMLElement {
         const location = this.#relocations.get(renderer)
         if (!location) return
         try {
-            const cfi = this.#readingCfi(location)
-            return resolveSemanticTarget(location, cfi, value => this.navigation!.resolve(value))
+            const edge = readingEdgeRange(location.range)
+            const cfi = edge && this.navigation?.cfi(location.index, edge)
+            return resolveSemanticTarget(location, cfi, value => this.navigation?.resolve(value))
         } catch (error) {
             console.warn('Could not transfer the exact reading position.', error)
-            return resolveSemanticTarget(location, undefined, () => undefined)
-        }
-    }
-    #readingCfi({ index, range }: Pick<RelocateDetail, 'index' | 'range'>) {
-        try {
-            const readingEdge = readingEdgeRange(range)
-            return readingEdge ? this.navigation?.cfi(index, readingEdge) : undefined
-        } catch {
-            return undefined
+            return { index: location.index, anchor: fractionAnchor(location.fraction) }
         }
     }
     #copyRendererAttributes(source: Renderer, target: Renderer) {
@@ -303,16 +318,12 @@ export class ReaderView extends HTMLElement {
     }
     setStyles(styles: RendererStyles, options?: { reflow?: boolean }) {
         this.#styles = styles
-        this.renderer?.setStyles?.(styles, options)
+        for (const renderer of this.#rendererEvents.keys()) renderer.setStyles?.(styles, options)
     }
     destroy() {
         if (this.#destroyed) return
         this.#destroyed = true
-        this.#events?.abort()
-        for (const content of this.#contents.values()) content.abort()
-        this.#contents.clear()
-        this.renderer?.destroy()
-        this.renderer?.remove()
+        for (const renderer of this.#rendererEvents.keys()) this.#disposeRenderer(renderer)
         this.#annotations.clear()
         this.#decorations.clear()
         this.navigation = undefined
@@ -324,9 +335,6 @@ export class ReaderView extends HTMLElement {
         cancelable = false,
     ) {
         return this.dispatchEvent(new CustomEvent(name, { detail, cancelable }))
-    }
-    #onLoad({ doc, index }: { doc: Document, index: number }) {
-        this.#emit('section-load', { doc, index })
     }
     #onUnload(detail: { doc: Document }) {
         this.#contents.get(detail.doc)?.abort()
@@ -396,19 +404,17 @@ export class ReaderView extends HTMLElement {
             this.#emit('show-annotation', { value, index, range, point: { x: e.clientX, y: e.clientY } })
         }, { signal })
 
-        const decorations = this.#decorations.get(index)
-        if (decorations) for (const item of decorations.values())
-            this.#paintDecoration(doc, overlay, item)
-
         queueMicrotask(() => {
             if (!signal?.aborted && renderer === this.renderer)
-                this.#announceOverlay(overlay, index)
+                this.#announceOverlay(doc, overlay, index)
         })
         return overlay
     }
-    #announceOverlay(overlay: Overlay, index: number) {
+    #announceOverlay(doc: Document, overlay: Overlay, index: number) {
         if (this.#announcedOverlays.has(overlay)) return
         this.#announcedOverlays.add(overlay)
+        for (const item of this.#decorations.get(index)?.values() ?? [])
+            this.#paintDecoration(doc, overlay, item)
         for (const annotation of this.#annotations.forSection(index)) {
             const resolved = this.navigation?.resolve(annotation.value)
             if (resolved?.index === index)
@@ -419,19 +425,14 @@ export class ReaderView extends HTMLElement {
         const decorations = this.#decorations.get(index)
         if (decorations) decorations.set(decoration.key, decoration)
         else this.#decorations.set(index, new Map([[decoration.key, decoration]]))
-        this.#drawDecoration(index, decoration)
+        const content = this.#getOverlay(index)
+        if (content) this.#paintDecoration(content.doc, content.overlay, decoration)
     }
     removeDecoration(index: number, key: string) {
         const decorations = this.#decorations.get(index)
         decorations?.delete(key)
         if (!decorations?.size) this.#decorations.delete(index)
         this.#getOverlay(index)?.overlay.remove(key)
-    }
-    #drawDecoration(index: number, { key, target, draw, drawOptions }: Decoration) {
-        const obj = this.#getOverlay(index)
-        if (!obj) return
-        this.#paintDecoration(obj.doc, obj.overlay,
-            { key, target, draw, drawOptions })
     }
     #paintDecoration(doc: Document, overlay: Overlay,
         { key, target, draw, drawOptions }: Decoration) {
@@ -446,7 +447,7 @@ export class ReaderView extends HTMLElement {
         }
         const Range = doc.defaultView?.Range
         if (Range && range instanceof Range)
-            overlay.add(key, range, draw, drawOptions)
+            overlay.add(key, range, draw, { ...drawOptions, hitTest: false })
     }
 }
 

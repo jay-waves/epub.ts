@@ -14,12 +14,13 @@ export type SpineBufferChange<View> = {
 };
 
 type SpineBufferOptions<View> = {
-  create: (index: number) => Promise<View>;
+  create: (index: number, signal: AbortSignal) => Promise<View>;
   destroy: (index: number, view: View) => void;
   getExtent: (view: View) => number;
 };
 
-export type SpineBufferRequest = {
+export type SpineBufferRequest<View = unknown> = {
+  canJoin?: (candidate: View) => boolean;
   activeIndex: number;
   adjacent: (index: number, direction: -1 | 1) => number | undefined;
   maxLoadsPerDirection?: number;
@@ -50,7 +51,7 @@ export class SpineBuffer<View> {
   readonly #create: SpineBufferOptions<View>["create"];
   readonly #destroy: SpineBufferOptions<View>["destroy"];
   readonly #getExtent: SpineBufferOptions<View>["getExtent"];
-  #generation = 0;
+  #generation = new AbortController();
   #revision = 0;
 
   constructor({ create, destroy, getExtent }: SpineBufferOptions<View>) {
@@ -88,8 +89,8 @@ export class SpineBuffer<View> {
     if (pending) return pending;
 
     const generation = this.#generation;
-    const load = this.#create(index).then((view) => {
-      if (generation !== this.#generation) {
+    const load = this.#create(index, generation.signal).then((view) => {
+      if (generation.signal.aborted) {
         this.#destroy(index, view);
         throw abortError("Stale spine load");
       }
@@ -108,6 +109,12 @@ export class SpineBuffer<View> {
     return load;
   }
 
+  discard(entry: SpineEntry<View>) {
+    if (this.#staged.get(entry.index) !== entry) return;
+    this.#staged.delete(entry.index);
+    this.#destroy(entry.index, entry.view);
+  }
+
   changeFor(added: readonly SpineEntry<View>[]): SpineBufferChange<View> {
     return { revision: this.#revision, added, removed: [], needsMore: false };
   }
@@ -115,13 +122,14 @@ export class SpineBuffer<View> {
   async reconcile({
     activeIndex,
     adjacent,
+    canJoin,
     maxLoadsPerDirection = DEFAULT_MAX_LOADS,
     preloadViewports = DEFAULT_PRELOAD_VIEWPORTS,
     retainViewports = DEFAULT_RETAIN_VIEWPORTS,
     viewportEnd,
     viewportSize,
     viewportStart,
-  }: SpineBufferRequest): Promise<SpineBufferChange<View>> {
+  }: SpineBufferRequest<View>): Promise<SpineBufferChange<View>> {
     const revision = this.#revision;
     const first = this.first;
     const last = this.last;
@@ -146,6 +154,7 @@ export class SpineBuffer<View> {
         if (index === undefined) return false;
         const entry = await this.prepare(index);
         if (this.#revision !== revision) throw abortError("Stale spine reconcile");
+        if (canJoin && !canJoin(entry.view)) return false;
         if (!this.find(index) && !added.includes(entry)) added.push(entry);
         boundaryIndex = index;
         buffered += entry.extent;
@@ -223,13 +232,18 @@ export class SpineBuffer<View> {
     return applied.removed;
   }
 
-  clear() {
-    this.#generation += 1;
+  clear(keep?: SpineEntry<View>) {
+    // A distant jump can prepare its destination before releasing the old window.
+    if (keep && this.#staged.get(keep.index) !== keep) throw abortError("Stale spine replacement");
+    this.#generation.abort();
+    this.#generation = new AbortController();
     this.#revision += 1;
     this.#loads.clear();
     const removed = this.#entries.splice(0);
+    if (keep) this.#staged.delete(keep.index);
     const staged = [...this.#staged.values()];
     this.#staged.clear();
+    if (keep) this.#staged.set(keep.index, keep);
     this.dispose([...removed, ...staged]);
     return removed;
   }

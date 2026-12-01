@@ -19,7 +19,8 @@ type Frame = {
 
 const parseViewport = (str: string | null | undefined): Viewport | null => {
     const entries = str
-        ?.split(/[,;\s]/) // NOTE: technically, only the comma is valid
+        ?.replace(/\s*=\s*/g, '=')
+        .split(/[,;\s]/) // NOTE: technically, only the comma is valid
         .filter(Boolean)
         .map(part => part.split('=').map(value => value.trim()))
         .filter(([name, value]) => name && value)
@@ -39,7 +40,7 @@ const getViewport = (doc: Document, viewport: PublicationViewport | undefined): 
     // use `viewBox` for SVG
     if (doc.documentElement.localName === 'svg') {
         const [, , width, height] = doc.documentElement
-            .getAttribute('viewBox')?.split(/\s+/) ?? []
+            .getAttribute('viewBox')?.trim().split(/[\s,]+/) ?? []
         const parsed = toViewport({ width, height })
         if (parsed) return parsed
     }
@@ -107,7 +108,7 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
         const src = await this.#book.sections[index].load()
         frame.pinned = Boolean(src)
         signal.throwIfAborted()
-        if (!src) return
+        if (!src) throw new Error(`Failed to load spine section ${index}`)
 
         const iframe = document.createElement('iframe')
         frame.iframe = iframe
@@ -126,7 +127,6 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
             await this.beforeRenderDocument?.(doc, index)
             loadSignal.throwIfAborted()
             frame.viewport = getViewport(doc, this.#book.rendition?.viewport)
-            this.dispatchEvent(new CustomEvent('section-load', { detail: { doc, index } }))
         })
     }
     #render() {
@@ -248,6 +248,8 @@ export class FixedRenderer extends HTMLElement implements FixedLayoutRenderer {
             this.#disposeFrames(this.#frames)
             this.#frames = frames
             this.#index = index
+            for (const content of this.getContents())
+                this.dispatchEvent(new CustomEvent('section-load', { detail: content }))
         }
         this.#side = spread.center !== undefined ? 'center'
             : this.#frames[side]?.doc ? side

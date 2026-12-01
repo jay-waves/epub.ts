@@ -23,58 +23,59 @@ function ensureMediumZoom() {
 }
 
 async function ensureReaderImageZoom() {
-  if (disposed) return null;
-  if (readerImageZoom) return readerImageZoom;
-
   const mediumZoom = await ensureMediumZoom();
   if (disposed) return null;
+  if (readerImageZoom) return readerImageZoom;
   readerImageZoom = mediumZoom({
     background: "color-mix(in srgb, var(--reader-chrome-bg, #fffefd) 72%, rgb(15 23 42) 28%)",
     margin: IMAGE_ZOOM_MARGIN,
     scrollOffset: 24,
   });
-  readerImageZoom.on("open", handleImageZoomOpen);
   readerImageZoom.on("closed", handleImageZoomClosed);
   return readerImageZoom;
 }
 
-function handleImageZoomOpen() {
-  document.body.classList.add("reader-image-zoom-open");
-}
-
 function handleImageZoomClosed(event: Event) {
   const proxy = event.target;
-  if (proxy instanceof HTMLImageElement) {
-    readerImageZoom?.detach(proxy);
-    proxy.remove();
-    if (activeZoomProxy === proxy) activeZoomProxy = null;
-  }
-  document.body.classList.remove("reader-image-zoom-open");
+  if (!(proxy instanceof HTMLImageElement)) return;
+  // medium-zoom clears its active image after dispatching "closed". Detaching
+  // synchronously here asks the library to close the same image again.
+  queueMicrotask(() => {
+    if (readerImageZoom) removeZoomProxy(readerImageZoom, proxy);
+    if (!activeZoomProxy) document.body.classList.remove("reader-image-zoom-open");
+  });
 }
 
 export async function closeContentOverlays() {
   ++imageZoomRunId;
   const zoom = readerImageZoom;
   const proxy = activeZoomProxy;
-  activeZoomProxy = null;
-  document.body.classList.remove("reader-image-zoom-open");
-  if (!zoom || !proxy) return;
+  if (!zoom || !proxy) {
+    document.body.classList.remove("reader-image-zoom-open");
+    return;
+  }
 
   try {
     await zoomOpening;
-    await zoom.close();
+    if (zoom.getZoomedImage() === proxy) {
+      // close() can resolve immediately when a native dismissal is already
+      // animating. The closed event is the actual end of either close path.
+      const closed = new Promise<void>(resolve =>
+        proxy.addEventListener("medium-zoom:closed", () => resolve(), { once: true }));
+      await zoom.close();
+      await closed;
+    }
   } catch {
     // The proxy may already be detached while its document is closing.
   } finally {
-    zoom.detach(proxy);
-    proxy.remove();
+    removeZoomProxy(zoom, proxy);
+    if (!activeZoomProxy) document.body.classList.remove("reader-image-zoom-open");
   }
 }
 
 export async function disposeContent() {
   disposed = true;
   await closeContentOverlays();
-  readerImageZoom?.off("open", handleImageZoomOpen);
   readerImageZoom?.off("closed", handleImageZoomClosed);
   readerImageZoom?.detach();
   readerImageZoom = null;
@@ -85,19 +86,21 @@ function handleReaderImageClick(event: MouseEvent) {
   if (!image || resolveReaderPointerIntent(image) !== "image") return;
   consumeReaderEvent(event, "immediate");
   image.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
-  void openReaderImageZoom(image).catch((error) => {
+  if (document.body.classList.contains("reader-image-zoom-open")) return;
+  document.body.classList.add("reader-image-zoom-open");
+  const runId = ++imageZoomRunId;
+  void openReaderImageZoom(image, runId).catch((error) => {
     console.warn("Failed to open reader image zoom.", error);
+  }).finally(() => {
+    if (runId === imageZoomRunId && !activeZoomProxy) document.body.classList.remove("reader-image-zoom-open");
   });
 }
 
-async function openReaderImageZoom(image: HTMLImageElement) {
-  const runId = ++imageZoomRunId;
+async function openReaderImageZoom(image: HTMLImageElement, runId: number) {
   const zoom = await ensureReaderImageZoom();
   if (!zoom || runId !== imageZoomRunId || !image.isConnected) return;
   const proxy = createReaderImageZoomProxy(image);
   if (!proxy) return;
-
-  if (activeZoomProxy) removeZoomProxy(zoom, activeZoomProxy);
 
   activeZoomProxy = proxy;
   document.body.appendChild(proxy);
@@ -116,7 +119,7 @@ async function openReaderImageZoom(image: HTMLImageElement) {
       if (zoomOpening === opening) zoomOpening = undefined;
     }
     if (runId !== imageZoomRunId || activeZoomProxy !== proxy) return;
-    enlargeSmallZoomedImage(zoom.getZoomedImage());
+    enlargeSmallZoomedImage(document.querySelector<HTMLElement>(".medium-zoom-image--opened"));
   } catch (error) {
     removeZoomProxy(zoom, proxy);
     throw error;
@@ -124,13 +127,14 @@ async function openReaderImageZoom(image: HTMLImageElement) {
 }
 
 function removeZoomProxy(zoom: MediumZoomInstance, proxy: HTMLImageElement) {
+  if (activeZoomProxy !== proxy) return;
+  activeZoomProxy = null;
   try {
     zoom.detach(proxy);
   } catch {
     // A concurrent close may already have detached the proxy.
   }
   proxy.remove();
-  if (activeZoomProxy === proxy) activeZoomProxy = null;
 }
 
 function enlargeSmallZoomedImage(image: HTMLElement | null) {

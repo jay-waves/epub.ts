@@ -7,16 +7,21 @@ function getAnchorTarget(
   doc: Document,
   rect: DOMRect,
   inset: number,
+  writingMode: SectionDirection["writingMode"],
 ) {
   const frame = getFrameGeometry(doc);
   if (!frame) return;
-  const top = frame.rect.top + rect.top * frame.scaleY;
   const viewport = container.getBoundingClientRect();
-  const readingEdge = viewport.top + inset;
-  const visibleEnd = Math.max(readingEdge, viewport.bottom - inset);
+  const vertical = writingMode !== "horizontal-tb";
+  const reversed = writingMode === "vertical-rl";
+  const scroll = vertical ? Math.abs(container.scrollLeft) : container.scrollTop;
+  const extent = vertical ? viewport.right - viewport.left : viewport.bottom - viewport.top;
+  const start = reversed ? viewport.right - (frame.rect.left + rect.right * frame.scaleX)
+    : vertical ? frame.rect.left + rect.left * frame.scaleX - viewport.left
+    : frame.rect.top + rect.top * frame.scaleY - viewport.top;
   return {
-    offset: Math.max(0, container.scrollTop + top - readingEdge),
-    visible: top >= readingEdge && top <= visibleEnd,
+    offset: Math.max(0, scroll + start - inset),
+    visible: start >= inset && start <= Math.max(inset, extent - inset),
   };
 }
 
@@ -98,8 +103,8 @@ export class ScrollCoordinator {
     container.addEventListener("scrollend", this.#flush, options);
   }
 
-  anchorTarget(doc: Document, rect: DOMRect, inset: number) {
-    return getAnchorTarget(this.#container, doc, rect, inset);
+  anchorTarget(doc: Document, rect: DOMRect, inset: number, writingMode: SectionDirection["writingMode"]) {
+    return getAnchorTarget(this.#container, doc, rect, inset, writingMode);
   }
 
   readingRange(doc: Document, inset: number,

@@ -150,7 +150,10 @@ export class Navigation {
   }
 
   scrollBy(distance: number) {
-    this.#getRenderer().panBy?.(distance, distance);
+    const renderer = this.#getRenderer();
+    if (renderer.mode === "fixed") return;
+    const delta = renderer.reversed ? -distance : distance;
+    renderer.panBy(delta, delta);
   }
 
   clearSelection() {
@@ -183,7 +186,7 @@ export class Navigation {
   }
 
   fractions() {
-    return this.#sections.fractions.map((fraction) => fraction + Number.EPSILON);
+    return [...this.#sections.fractions];
   }
 
   label(index: number) {

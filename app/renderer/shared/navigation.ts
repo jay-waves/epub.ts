@@ -12,7 +12,8 @@ export type FractionAnchor = {
 };
 export type DocumentAnchorResolver = (doc: Document) => Element | Range | null;
 /** A section target before its document has been loaded. */
-export type SectionAnchor = FractionAnchor | DocumentAnchorResolver;
+export type SectionAnchor = FractionAnchor | DocumentAnchorResolver
+  | { kind: "reading-position"; resolve: DocumentAnchorResolver; fallback: FractionAnchor };
 /** A section target resolved against the currently rendered document. */
 export type RenderedAnchor = FractionAnchor | Element | Range;
 export type RelocationReason =
@@ -49,8 +50,13 @@ export function resolveSectionAnchor(
   doc: Document,
 ): RenderedAnchor {
   if (anchor === undefined) return fractionAnchor(0);
-  if (typeof anchor !== "function") return anchor;
-  return anchor(doc) ?? fractionAnchor(0);
+  if (typeof anchor === "function") return anchor(doc) ?? fractionAnchor(0);
+  if (anchor.kind === "fraction") return anchor;
+  try {
+    return anchor.resolve(doc) ?? anchor.fallback;
+  } catch {
+    return anchor.fallback;
+  }
 }
 
 export function createReadingPosition(
@@ -81,13 +87,17 @@ export function anchorRange(anchor: Element | Range): Range {
 }
 
 /** Resolves a mode-switch target without reusing geometry from the old layout. */
-export function resolveSemanticTarget<Target extends { index: number }>(
+export function resolveSemanticTarget(
   position: Pick<ReadingPosition, "index" | "fraction">,
   cfi: string | undefined,
-  resolve: (cfi: string) => Target | undefined,
-): Target | { index: number; anchor: FractionAnchor } {
-  const fallback = { index: position.index, anchor: fractionAnchor(position.fraction) };
-  return cfi ? resolve(cfi) ?? fallback : fallback;
+  resolve: (cfi: string) => { index: number; anchor?: SectionAnchor } | undefined,
+): { index: number; anchor: SectionAnchor } {
+  const { index, fraction } = position;
+  const fallback = fractionAnchor(fraction);
+  const target = cfi ? resolve(cfi) : undefined;
+  const anchor = target?.anchor;
+  if (target?.index !== index || typeof anchor !== "function") return { index, anchor: fallback };
+  return { index, anchor: { kind: "reading-position", resolve: anchor, fallback } };
 }
 
 export function rangeBelongsToDocument(range: Range | undefined, doc: Document) {
@@ -119,16 +129,6 @@ export function resolveReadingPosition(
   const range = preferred?.range ?? (sameSection ? measured.range : undefined);
   const fraction = preferred?.fraction ?? (sameSection ? measured.fraction : 0);
   return createReadingPosition(index, fraction, range);
-}
-
-/** Converts a section-relative fraction to a stable track coordinate. */
-export function getFractionTarget(entryOffset: number, entryExtent: number, fraction: number) {
-  return entryOffset + fraction * entryExtent;
-}
-
-/** Converts a rendered document rect to a stable track coordinate. */
-export function getRectTarget(entryOffset: number, mappedStart: number, margin: number) {
-  return entryOffset + mappedStart - margin;
 }
 
 type RectTarget = {

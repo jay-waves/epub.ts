@@ -31,16 +31,10 @@ const bindHighlightPointer = (element: SVGElement) => {
 export function drawAnnotation(
   rects: DOMRectList,
   options: AnnotationDrawOptions = { color: DEFAULT_COLOR },
-  range?: Range,
 ) {
   const group = createSvgElement("g");
   group.append(Overlay.highlight(rects, { color: options.color }));
-  if (options.annotationValue && !rangeTouchesLink(range)) {
-    // Highlight rectangles are handled by Overlay.hitTest on contextmenu.
-    // Keeping a hit layer here would intercept native text selection when a
-    // drag starts over the highlight.
-  }
-
+  // Context hits use Overlay.hitTest so the highlight keeps native text selection.
   if (!options.showBadge || rects.length === 0) return group;
   const lastRect = rects.item(rects.length - 1);
   if (!lastRect) return group;
@@ -104,14 +98,4 @@ export function drawAnnotation(
   badge.append(hitArea, icon);
   group.append(badge);
   return group;
-}
-
-function rangeTouchesLink(range?: Range) {
-  if (!range) return false;
-  const container = range.commonAncestorContainer;
-  const element = container.nodeType === Node.ELEMENT_NODE
-    ? container as Element : container.parentElement;
-  if (element?.closest("a[href]")) return true;
-  return Array.from(element?.querySelectorAll("a[href]") ?? [])
-    .some((anchor) => range.intersectsNode(anchor));
 }

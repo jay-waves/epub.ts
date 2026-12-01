@@ -96,7 +96,15 @@ test("overlay keeps the previous item when an update or redraw fails", () => {
       (overlay.element as unknown as FakeSvgElement).children,
       [replacement],
     );
+    const hitRange = { getClientRects: () => [
+      { left: 0, top: 0, right: 10, bottom: 10 },
+    ] } as unknown as Range;
+    const drawHit = () => new FakeSvgElement() as unknown as SVGElement;
+    overlay.add("annotation", hitRange, drawHit);
+    overlay.add("search:0", hitRange, drawHit, { hitTest: false });
+    assert.deepEqual(overlay.hitTest({ x: 5, y: 5 }), ["annotation", hitRange]);
     overlay.remove("annotation");
+    assert.deepEqual(overlay.hitTest({ x: 5, y: 5 }), []);
     assert.equal(overlay.getRange("annotation"), undefined);
   } finally {
     console.warn = previousWarn;
