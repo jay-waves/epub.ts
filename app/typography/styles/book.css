@@ -84,6 +84,18 @@
       font-weight: 400 !important;
       font-synthesis: none !important;
     }
+    mtable[data-reader-matrix]:not([rowspacing]) > mtr > mtd {
+      padding-block: 0.12em;
+    }
+    mtable[data-reader-matrix]:not([columnspacing]) > mtr > mtd {
+      padding-inline: 0.25em;
+    }
+    mtable[data-reader-matrix]:not([columnspacing]) > mtr > mtd:first-child {
+      padding-inline-start: 0.12em;
+    }
+    mtable[data-reader-matrix]:not([columnspacing]) > mtr > mtd:last-child {
+      padding-inline-end: 0.12em;
+    }
     math mtd[columnalign="left" i] { text-align: left; }
     math mtd[columnalign="right" i] { text-align: right; }
     math:not([display="block" i]) {
