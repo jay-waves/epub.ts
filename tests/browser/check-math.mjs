@@ -13,6 +13,10 @@ const cell = contents => `<mtr><mtd>${contents}</mtd></mtr>`;
 const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi mathvariant="normal">i</mi></msub><mi>y</mi></math>.</p>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
   <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
+  <p class="equation" id="cases"><span class="label">(9.47)</span><math xmlns="${math}" display="block"><semantics><mrow>
+    <mi>k</mi><mo>=</mo><mfenced id="brace" open="{" close="" separators=""><mrow><mtable>
+    ${cell(fraction)}${cell('<mfenced separators=""><mi>x</mi><mo>-</mo><mn>1</mn></mfenced>')}${cell('<mn>1</mn>')}
+    </mtable></mrow></mfenced></mrow></semantics></math></p>
   <p><math xmlns="${math}" id="inline-frac">${fraction}</math></p>
   <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
     <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
@@ -64,7 +68,12 @@ try {
           const el = doc.querySelector(selector);
           return el && parseFloat(doc.defaultView.getComputedStyle(el).fontSize);
         };
+        const label = rect(doc.querySelector('#cases > .label'));
+        const cases = rect(doc.querySelector('#cases > :is(math,mjx-container)'));
+        const brace = doc.querySelector('#brace > mo');
         return {
+          aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
+          brace: brace && [brace.textContent, rect(brace).height / rect(doc.querySelector('#brace mtable')).height],
           wordSpaces: [...doc.querySelectorAll('#words mspace')].map(space => space.getAttribute('width')),
           conditionGaps: [...doc.querySelectorAll('#words mtext')].filter(el => el.textContent === 'if').flatMap(el =>
             [rect(el).left - rect(el.previousElementSibling.previousElementSibling).right,
@@ -106,7 +115,10 @@ try {
       assert.equal(info.preserved, true);
       assert.deepEqual(info.subscripts, [...labels, 'i']);
       assert.equal(info.svg, legacy);
+      assert.ok(info.aligned);
       if (!legacy) {
+        assert.equal(info.brace[0], "{");
+        assert.ok(info.brace[1] >= 0.95);
         assert.deepEqual(info.wordSpaces, ['0.25em', '0.25em', '0.5em']);
         assert.equal(info.conditionGaps.length, 2);
         assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));

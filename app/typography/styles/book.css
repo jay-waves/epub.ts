@@ -103,6 +103,25 @@
       padding-block: 0.12em;
       overflow-x: auto;
     }
+    p.equation:has(> .label):has(> :is(math[display="block" i], mjx-container[display="true"])) {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 0.6em;
+      text-indent: 0 !important;
+      break-inside: avoid;
+    }
+    p.equation:has(> .label) > :is(math[display="block" i], mjx-container[display="true"]) {
+      grid-area: 1 / 1;
+      justify-self: center;
+      min-inline-size: 0;
+    }
+    p.equation:has(> :is(math[display="block" i], mjx-container[display="true"])) > .label {
+      grid-area: 1 / 2;
+      position: static !important;
+      margin: 0 !important;
+      white-space: nowrap;
+    }
     mjx-container.reader-math {
       font-size: var(--reader-math-font-size) !important;
       max-inline-size: none !important;

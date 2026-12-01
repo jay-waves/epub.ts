@@ -57,6 +57,7 @@ with a top-level fraction use body size before the font scales their operands.
 In display rows, words in mtext get a quarter-em gap against adjacent operands.
 Explicit spaces and operator spacing take precedence. Script and fraction slots keep
 their original children.
+Native legacy mfenced elements become rows with explicit fences and separators. Numbered equation paragraphs place the label beside the vertically centered formula.
 The optional MathJax path converts display equations to SVG and preserves their
 fragment IDs. Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed

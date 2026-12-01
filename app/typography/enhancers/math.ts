@@ -173,6 +173,36 @@ export function normalizeTextSubscripts(doc: Document) {
   }
 }
 
+/** Expand legacy fences into operators supported by native MathML Core. */
+export function expandNativeMathFences(doc: Document) {
+  for (const fence of doc.querySelectorAll("math mfenced")) {
+    const row = doc.createElementNS(MATHML_NAMESPACE, "mrow");
+    for (const attr of fence.attributes) {
+      if (!["open", "close", "separators"].includes(attr.name)) row.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+    }
+    const operator = (text: string, attribute: string) => {
+      const mo = doc.createElementNS(MATHML_NAMESPACE, "mo");
+      mo.setAttribute(attribute, "true");
+      if (attribute === "fence") mo.setAttribute("stretchy", "true");
+      mo.textContent = text;
+      return mo;
+    };
+    const open = (fence.getAttribute("open") ?? "(").trim();
+    const close = (fence.getAttribute("close") ?? ")").trim();
+    const separators = [...(fence.getAttribute("separators") ?? ",").replace(/\s/g, "")];
+    if (open) row.append(operator(open, "fence"));
+    const items = [...fence.children];
+    const content = items.length > 1 ? doc.createElementNS(MATHML_NAMESPACE, "mrow") : row;
+    if (content !== row) row.append(content);
+    items.forEach((item, index) => {
+      if (index && separators.length) content.append(operator(separators[Math.min(index - 1, separators.length - 1)], "separator"));
+      content.append(item);
+    });
+    if (close) row.append(operator(close, "fence"));
+    fence.replaceWith(row);
+  }
+}
+
 /** Select the font's upright mathematical bold Latin glyphs in native MathML. */
 export function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
