@@ -12,8 +12,8 @@ const readerAssets = [
   "EBGaramond-VariableFont_wght.ttf",
   "EBGaramond-Italic-VariableFont_wght.ttf",
   "Monaspace Argon Var.woff2",
-  "STIXTwoMath-Regular.otf",
-  "STIXTwoMath-OFL.txt",
+  "NewCMMath-Regular.otf",
+  "NewCM-License.txt",
 ];
 
 export default defineConfig(({ command }) => ({

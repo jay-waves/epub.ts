@@ -76,7 +76,7 @@ try {
             compact: size('#sizes [displaystyle="false"] mi'), nested: size('#sizes > mfrac mfrac mi'),
             exponent: size('#sizes msup mn'),
           },
-          fontLoaded: [...doc.fonts].some(f => f.family.includes('STIX Two Math EPUB') && f.status === 'loaded'),
+          fontLoaded: [...doc.fonts].some(f => f.family.includes('New Computer Modern Math EPUB') && f.status === 'loaded'),
           font: doc.defaultView.getComputedStyle(inline).fontFamily,
           inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
           preserved: inline.querySelector('msub + mi')?.textContent === 'y',
@@ -101,7 +101,7 @@ try {
     for (const mode of ['paginated', 'scrolled']) {
       if (mode === 'scrolled') await page.locator('button[aria-label="Switch to Scrolling"]').evaluate(b => b.click());
       const info = await inspect(mode);
-      assert.ok(info.fontLoaded && info.font.includes('STIX Two Math EPUB'));
+      assert.ok(info.fontLoaded && info.font.includes('New Computer Modern Math EPUB'));
       assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
       assert.equal(info.preserved, true);
       assert.deepEqual(info.subscripts, [...labels, 'i']);
@@ -132,7 +132,7 @@ try {
     assert.equal(requests.some(url => url.includes('/mathjax-svg')), legacy);
     await page.close();
   }
-  console.log('STIX MathML and MathJax SVG passed in paginated and scrolled modes.');
+  console.log('New Computer Modern MathML and MathJax SVG passed in paginated and scrolled modes.');
 } finally {
   await browser.close();
 }

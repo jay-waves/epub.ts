@@ -9,7 +9,7 @@ export function createBundledReaderProfile(
     latinFontFormat: "truetype",
     latinItalicFontUrl: assetUrl("EBGaramond-Italic-VariableFont_wght.ttf"),
     latinItalicFontFormat: "truetype",
-    mathFontUrl: assetUrl("STIXTwoMath-Regular.otf"),
+    mathFontUrl: assetUrl("NewCMMath-Regular.otf"),
     monoFontUrl: assetUrl("Monaspace Argon Var.woff2"),
     monoFontFormat: "woff2-variations",
     monoFontWeight: "100 900",

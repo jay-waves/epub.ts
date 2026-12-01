@@ -1,11 +1,17 @@
-# Tag pushes publish; manual runs build and verify without publishing.
+# Tags publish releases. Explicit web deployments reuse the same web build.
 # Browser integration checks stay local, outside release CI and default builds.
 # Only web installs pnpm dependencies; native jobs reuse its web artifact.
 name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      web_only:
+        description: Deploy only the web viewer from main
+        type: boolean
+        default: false
   push:
+    branches: [main]
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
 
@@ -14,6 +20,7 @@ permissions:
 
 jobs:
   web:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || contains(github.event.head_commit.message, '[deploy web]')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -21,7 +28,7 @@ jobs:
         with:
           node-version: '24'
       - name: Validate version tag
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
@@ -43,6 +50,7 @@ jobs:
           retention-days: 1
 
   packages:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: package-${{ matrix.platform }}
     needs: web
     strategy:
@@ -105,6 +113,7 @@ jobs:
           if-no-files-found: error
 
   package-windows:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     needs: web
     runs-on: ubuntu-24.04
     steps:
@@ -150,7 +159,7 @@ jobs:
         run: ./scripts/verify-windows-package.ps1
 
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: web
     runs-on: ubuntu-24.04
     concurrency:
@@ -203,3 +212,20 @@ jobs:
         id: deployment
         if: steps.publish.outputs.deploy_pages == 'true'
         uses: actions/deploy-pages@v5
+
+  deploy-web:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.web_only)
+    needs: web
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: release-publication
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

@@ -64,7 +64,7 @@
       font-family: var(--reader-font-sans) !important;
     }
     math {
-      font-family: "STIX Two Math EPUB", math !important;
+      font-family: "New Computer Modern Math EPUB", math !important;
       font-size: var(--reader-math-font-size) !important;
       font-size-adjust: none !important;
       font-synthesis: none !important;

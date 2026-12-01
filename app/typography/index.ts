@@ -34,7 +34,7 @@ export async function prepareTypography(doc: Document, options: {
     normalizeMathTextSpacing(doc);
   }
   const queries = hasMath
-    ? [...options.fontQueries, '1em "STIX Two Math EPUB"']
+    ? [...options.fontQueries, '1em "New Computer Modern Math EPUB"']
     : options.fontQueries;
   const fontsReady = loadDocumentFonts(doc, queries);
   const mathReady = options.mathRenderer === "mathjax" && doc.querySelector('math[display="block" i]')

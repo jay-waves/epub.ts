@@ -82,7 +82,8 @@
   waits for jobs that started on time, and excludes platforms that exceeded their
   queue limit. A build or verification failure on an admitted platform blocks release.
   A queued job may still execute later, but its output is excluded from that publication.
-  Browser checks stay local. Manual workflow runs build and verify without publishing.
+  Browser checks stay local. Manual workflow runs build and verify by default. To deploy only Pages, select
+  web_only on main or include `[deploy web]` in the main push's head commit message.
 - Linux CI downloads pinned nFPM binaries and verifies the archive SHA-256;
   update the version and digest together in `.github/workflows/release.yml`.
 - Installer names use `epub-ts-<version>-<triplet>.<extension>`: Linux x64

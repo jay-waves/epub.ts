@@ -21,7 +21,7 @@ Available as:
 - Controls for content width, line spacing, letter spacing, and image size
 - Code highlighting powered by highlight.js
 - Image zooming and copying powered by medium-zoom
-- Native MathML typesetting with bundled STIX Two Math. Open the viewer with `?math=mathjax` to compare MathJax SVG display equations.
+- Native MathML typesetting with bundled New Computer Modern Math. Open the viewer with `?math=mathjax` to compare MathJax SVG display equations.
 - Highlights and annotations
 - Table of contents and reading progress
 - Full-text search
