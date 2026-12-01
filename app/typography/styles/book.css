@@ -88,8 +88,6 @@
     math mtd[columnalign="right" i] { text-align: right; }
     math:not([display="block" i]) {
       display: inline math !important;
-    }
-    math:not([display="block" i]):has(> mfrac, > mrow > mfrac) {
       --reader-math-font-size: var(--reader-font-size);
     }
     /* A nested fraction takes one smaller step per level, including through rows. */

@@ -165,7 +165,7 @@ try {
         assert.ok(Math.abs(variable / text - 1.08) < 0.001);
         assert.deepEqual([numerator, denominator, table], [variable, variable, variable]);
         assert.ok(compact < table && nested < numerator && exponent < denominator);
-        assert.ok(Math.abs(inline / text - 0.9) < 0.001);
+        assert.equal(inline, text);
         assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
         assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
         assert.equal(info.equalsPositions.length, 2);
