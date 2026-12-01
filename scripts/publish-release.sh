@@ -70,7 +70,6 @@ Version: **$GITHUB_REF_NAME**
 Source: [$source_commit](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME)
 
 Installer platforms for this build: ${platforms:-none}.
-Other attached installers, if any, are from earlier builds; see their filenames.
 Native packages are unsigned; the macOS package is not notarized.
 NOTES
 
@@ -82,18 +81,21 @@ if [[ -z "$release_id" ]]; then
     --title "EPUB.ts $GITHUB_REF_NAME" --notes-file "$notes"
 fi
 
-# Only retire older versions of the installers replaced in this run.
+# The rolling release lists only installers admitted for this publication.
 if (( ${#assets[@]} )); then
   gh release upload "$rolling_tag" "${assets[@]}" --clobber
-  asset_names=$(gh release view "$rolling_tag" --json assets --jq '.assets[].name')
-  while IFS= read -r name; do
-    for suffix in "${suffixes[@]}"; do
-      if [[ "$name" == epub-ts-*-"$suffix" && "$name" != "epub-ts-${version}-$suffix" ]]; then
-        gh release delete-asset "$rolling_tag" "$name" --yes
-      fi
-    done
-  done <<< "$asset_names"
 fi
+asset_names=$(gh release view "$rolling_tag" --json assets --jq '.assets[].name')
+while IFS= read -r name; do
+  case "$name" in
+    epub-ts-*-x86_64-unknown-linux-gnu.deb|epub-ts-*-x86_64-unknown-linux-gnu.rpm|epub-ts-*-x86_64-pc-windows.exe|epub-ts-*-aarch64-apple-darwin.dmg) ;;
+    *) continue ;;
+  esac
+  for path in "${assets[@]}"; do
+    [[ "$name" != "${path##*/}" ]] || continue 2
+  done
+  gh release delete-asset "$rolling_tag" "$name" --yes
+done <<< "$asset_names"
 
 # Older release series must not replace Latest or the current web version.
 deploy_pages=true

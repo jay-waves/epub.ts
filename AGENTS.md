@@ -92,6 +92,6 @@
   Release jobs need contents write permission. Rolling tags use `v0.MINOR-latest`
   for 0.x and `vMAJOR-latest` for 1.x+. Permanent version tags remain unchanged.
   Do not enable immutable Releases or protect rolling tags against workflow writes.
-- Uploads replace only previous installers for the same platform. Skipped platforms retain their versioned attachments; rerun interrupted jobs to finish updates.
+- The rolling release lists only the admitted installers. Uploads precede stale attachment removal; rerun interrupted jobs to finish updates.
   Older versions cannot replace newer releases; divergent histories are rejected.
   Only the highest series updates Latest and deploys Pages.

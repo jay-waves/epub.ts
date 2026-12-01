@@ -193,15 +193,16 @@ test('runner deadline counts only time waiting for each platform prerequisite', 
   assert.equal(platformState(jobs, chain, Date.parse(at(15))), 'ready');
 });
 
-test('partial and web-only publication preserve installers for excluded platforms', t => {
+test('partial and web-only publication omit installers for excluded platforms', t => {
   for (const platforms of ['windows', '']) {
     const f = fixture(t);
     const result = f.run({ RELEASE_PLATFORMS: platforms });
     assert.equal(result.status, 0, result.stderr);
     const calls = readFileSync(f.calls, 'utf8');
-    assert.doesNotMatch(calls, /delete-asset[^\n]*darwin/);
-    if (platforms) assert.match(calls, /delete-asset[^\n]*windows/);
-    else assert.doesNotMatch(calls, /release upload|delete-asset/);
+    assert.match(calls, /delete-asset[^\n]*darwin/);
+    if (platforms) assert.match(calls, /release upload[^\n]*windows/);
+    else assert.doesNotMatch(calls, /release upload/);
+    assert.doesNotMatch(calls, /release upload[^\n]*darwin/);
     assert.match(readFileSync(f.output, 'utf8'), /deploy_pages=true/);
   }
 });
