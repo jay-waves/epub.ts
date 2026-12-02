@@ -24,7 +24,7 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mo stretchy="false">}</mo><mo>,</mo></mrow></semantics></math>
   <math xmlns="${math}" display="block" id="equation"><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo><mo>=</mo>
   <mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow></math>
-  <figure><figcaption>Parameter <math xmlns="${math}" id="caption-symbol"><mi>x</mi></math></figcaption></figure>
+  <figure><figcaption>Parameter <math xmlns="${math}" id="caption-symbol" style="font-size: 30px !important"><mi>x</mi></math></figcaption></figure>
   <p class="equation" id="numbered-wide"><span class="label">(12)</span><math xmlns="${math}" display="block">
     <mi>x</mi><mo>=</mo><mspace width="60em"/><mi>y</mi></math></p>
   <p class="equation" id="cases"><span class="label">(9.47)</span><math xmlns="${math}" display="block"><semantics><mrow>
@@ -33,6 +33,7 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     </mtable></mrow></mfenced></mrow></semantics></math></p>
   <p><math xmlns="${math}" id="inline-frac">${fraction}</math></p>
   <math xmlns="${math}" display="block" id="nested-fences"><mfenced><mfenced separators=""><mi>x</mi><mo>+</mo><mi>y</mi></mfenced></mfenced>
+    <mrow id="explicit-fences"><mo stretchy="true">[</mo><mi>x</mi><mo stretchy="false">]</mo></mrow>
     <mo>+</mo><mfenced id="fraction-fence">${fraction}</mfenced></math>
   <math xmlns="${math}" display="block" id="words"><mrow><mi>x</mi><mtext>if</mtext><mi>y</mi><mo>,</mo>
     <mtext>otherwise</mtext><mspace width="0.5em"/><mn>0</mn></mrow>
@@ -47,12 +48,40 @@ const body = `<p>Inline <math xmlns="${math}"><msub><mi>x</mi><mi style="font-fa
     <mtable displaystyle="false">${cell(fraction)}</mtable><mo>+</mo>
     <mfrac>${fraction}<msup><mi>y</mi><mn>2</mn></msup></mfrac>
   </math>
+  <p><math xmlns="${math}" id="nuclide"><mmultiscripts><mi mathvariant="normal">Fe</mi>
+    <none/><mrow><mn style="font-family:Courier New !important">2</mn><mo>+</mo></mrow>
+    <mprescripts/><mn style="font-family:Courier New !important">26</mn><mn style="font-family:Courier New !important">56</mn>
+  </mmultiscripts></math> <math xmlns="${math}" id="powers">
+    <msup><mi>x</mi><mn style="font-family:Courier New !important">2</mn></msup>
+    <msubsup><mi>T</mi><mi>i</mi><mi mathvariant="monospace" style="font-family:monospace">j</mi></msubsup>
+  </math></p>
+  <math xmlns="${math}" display="block" id="limits">
+    <munderover><mo movablelimits="false">∑</mo><mn>0</mn><mi>n</mi></munderover>
+    <msubsup><mo>∫</mo><mn>0</mn><mi>t</mi></msubsup>
+    <mover accent="true"><mi>i</mi><mo>̂</mo></mover>
+  </math>
+  <math xmlns="${math}" display="block" id="row-align"><mtable columnalign="right">
+    <mtr columnalign="left"><mtd><mi>x</mi></mtd><mtd columnalign="center"><mi>y</mi></mtd></mtr>
+  </mtable></math>
+  <math xmlns="${math}" display="block" id="spans"><mtable columnalign="right center left">
+    <mtr><mtd rowspan="2"><mn>1</mn></mtd><mtd columnspan="2"><mi>A</mi></mtd><mtd><mn>3</mn></mtd></mtr>
+    <mtr columnalign="left right center"><mtd><mn>2</mn></mtd><mtd columnalign="left"><mi>B</mi></mtd></mtr>
+  </mtable></math>
   <math xmlns="${math}" display="block" id="derivative"><mfrac><mi>d</mi><mrow><mi mathvariant="italic">dt</mi></mrow></mfrac>
     <mi>sin</mi><mi>t</mi></math>
-  <math xmlns="${math}" display="block" id="vectors"><mtable>
-    <mtr><mtd columnalign="right"><mi mathvariant="bold">𝐭</mi></mtd><mtd columnalign="left"><mo>=</mo><mi mathvariant="bold">N</mi><mo>·</mo><mi mathvariant="bold">l</mi></mtd></mtr>
-    <mtr><mtd columnalign="right"><mi>longlabel</mi></mtd><mtd columnalign="left"><mo>=</mo><mi>x</mi></mtd></mtr>
+  <math xmlns="${math}" display="block" id="vectors"><mtable columnalign="right left" columnspacing="0em">
+    <mtr><mtd><mi mathvariant="bold">𝐭</mi></mtd><mtd><mo>=</mo><mi mathvariant="bold">N</mi><mo>·</mo><mi mathvariant="bold">l</mi></mtd></mtr>
+    <mtr><mtd><mi>longlabel</mi></mtd><mtd><mo>=</mo><mi>x</mi></mtd></mtr>
   </mtable></math>
+  <h3 style="text-transform:uppercase"><em><math xmlns="${math}" id="heading-math">
+    <mn>2</mn><mi>sin</mi><mo>&#x2061;</mo><mi>x</mi>
+  </math></em></h3>
+  <math xmlns="${math}" id="scripted-function">
+    <mn>2</mn><msub><mrow><mi>log</mi><mo>&#x2061;</mo></mrow><mn>2</mn></msub><mi>x</mi>
+  </math>
+  <math xmlns="${math}" id="scripted-fenced">
+    <msup><mrow><mi>sin</mi><mo>&#x2061;</mo></mrow><mn>2</mn></msup><mo>(</mo><mi>x</mi><mo>)</mo>
+  </math>
   <math xmlns="${math}" display="block" id="labels"><mtable>${labelRows}
   <mtr><mtd><mrow><msub><mi>r</mi><mi>i</mi></msub><mi>n</mi></mrow></mtd></mtr></mtable></math>
   <math xmlns="${math}" display="block">
@@ -117,6 +146,16 @@ try {
       const brace = doc.querySelector('#brace > mo');
       const set = doc.getElementById('vertex-set');
       return {
+        namedGaps: ['#heading-math', '#scripted-function'].map(selector => {
+          const math = doc.querySelector(selector);
+          const name = math.children[1];
+          const mu = parseFloat(doc.defaultView.getComputedStyle(name).fontSize) / 18;
+          return [(rect(name).left - rect(math.firstElementChild).right) / mu,
+            (rect(math.lastElementChild).left - rect(name).right) / mu];
+        }),
+        headingStyle: ['fontStyle', 'fontWeight', 'textTransform'].map(key =>
+          doc.defaultView.getComputedStyle(doc.querySelector('#heading-math mn'))[key]),
+        fencedMargin: doc.defaultView.getComputedStyle(doc.querySelector('#scripted-fenced msup')).marginInlineEnd,
         operatorGaps: [...doc.querySelectorAll('mo[data-mu]')].map(op => {
           const mu = parseFloat(doc.defaultView.getComputedStyle(op).fontSize) / 18;
           const { left, right } = rect(op);
@@ -136,7 +175,8 @@ try {
           return reached && doc.defaultView.getComputedStyle(el).scrollbarWidth === 'thin';
         }),
         compactFences: [...doc.querySelectorAll('#nested-fences > mrow:first-child mo[fence]')].map(op => op.getAttribute('stretchy')),
-        tallFence: doc.querySelector('#fraction-fence > mo')?.getAttribute('stretchy'),
+        tallFence: rect(doc.querySelector('#fraction-fence > mo')).height / rect(doc.querySelector('#fraction-fence > mfrac')).height,
+        explicitFences: [...doc.querySelectorAll('#explicit-fences mo')].map(el => el.getAttribute('stretchy')),
         wrappedNumber: longLabel.top >= longMath.bottom - 1 && Math.abs(longLabel.right - rect(longEquation).right) <= 1,
         captionMatches: size('figcaption') === size('#caption-symbol'),
         aligned: label.left >= cases.right - 1 && Math.abs(label.top + label.height / 2 - cases.top - cases.height / 2) < 2,
@@ -159,6 +199,12 @@ try {
         font: doc.defaultView.getComputedStyle(inline).fontFamily,
         subFonts: [...doc.querySelectorAll('p math msub > mi:nth-child(2), #labels msub > mi:nth-child(2)')]
           .map(el => doc.defaultView.getComputedStyle(el).fontFamily),
+        scriptFonts: [...doc.querySelectorAll('#nuclide mn, #powers mn')].map(el => doc.defaultView.getComputedStyle(el).fontFamily),
+        monoScript: doc.defaultView.getComputedStyle(doc.querySelector('#powers [mathvariant="monospace"]')).fontFamily,
+        isotope: [...doc.querySelectorAll('#nuclide mn')].map(el => {
+          const base = rect(doc.querySelector('#nuclide mi'));
+          return [rect(el).left < base.left, rect(el).top < base.top];
+        }),
         inlineDisplay: doc.defaultView.getComputedStyle(inline).display,
         preserved: inline.querySelector('msub + mi')?.textContent === 'y',
         subscripts: [...doc.querySelectorAll('#labels msub')].map(script => script.children[1].textContent),
@@ -166,6 +212,14 @@ try {
           const style = doc.defaultView.getComputedStyle(el);
           return [el.textContent, style.textTransform, style.fontWeight, style.fontStyle, style.fontFamily.includes('New Computer Modern Math EPUB')];
         }),
+        tableAlignment: [...doc.querySelectorAll('#row-align mtd')].map(el => doc.defaultView.getComputedStyle(el).textAlign),
+        sumLimits: [...doc.querySelector('#limits munderover').children].map(el => rect(el).top),
+        integralLimits: [...doc.querySelector('#limits msubsup').children].map(el => rect(el).left),
+        accentFeature: doc.defaultView.getComputedStyle(doc.querySelector('#limits mover mi')).fontFeatureSettings,
+        spanAlignment: [...doc.querySelectorAll('#spans mtd')].map(el => doc.defaultView.getComputedStyle(el).textAlign),
+        columnPadding: [...doc.querySelectorAll('#vectors mtr:first-child mtd')].map((el, i) =>
+          doc.defaultView.getComputedStyle(el)[i ? 'paddingInlineStart' : 'paddingInlineEnd']),
+        lhsEnds: [...doc.querySelectorAll('#vectors mtd:first-child > mi')].map(el => rect(el).right),
         equalsPositions: [...doc.querySelectorAll('#vectors mtd + mtd > mo:first-child')].map(el => rect(el).left),
         svg: Boolean(block.querySelector('svg use')),
         display: doc.defaultView.getComputedStyle(block).display,
@@ -181,8 +235,16 @@ try {
     assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
     assert.equal(info.preserved, true);
     assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
+    assert.ok(info.scriptFonts.length === 4 && info.scriptFonts.every(font => font.includes('New Computer Modern Math EPUB')));
+    assert.match(info.monoScript, /mono/iu);
+    assert.deepEqual(info.isotope, [[false, true], [true, false], [true, true]]);
     assert.deepEqual(info.subscripts, [...labels, 'i']);
     assert.equal(info.svg, false);
+    assert.deepEqual(info.headingStyle, ['normal', '400', 'none']);
+    for (const gaps of info.namedGaps) {
+      assert.ok(gaps.every(gap => Math.abs(gap - 3) < 0.3), `Named function gaps in mu: ${gaps}`);
+    }
+    assert.equal(info.fencedMargin, '0px');
     assert.equal(info.operatorGaps.length, (body.match(/data-mu=/g) ?? []).length);
     for (const { expression, actual, expected } of info.operatorGaps) {
       assert.ok(actual.every((space, i) => Math.abs(space - expected[i]) < 0.3),
@@ -198,10 +260,13 @@ try {
     assert.ok(info.wrappedNumber);
     {
       const [a, b, c, d] = info.deep;
-      assert.ok(Math.abs(b / a - 0.88) < 0.001 && Math.abs(c / b - 0.88) < 0.001 && c === d);
+      assert.equal(a, info.sizes.variable);
+      assert.equal(b, info.sizes.exponent);
+      assert.ok(c < b && c === d);
       assert.deepEqual(info.rules, ['200%', '50%', '0']);
       assert.deepEqual(info.compactFences, Array(4).fill('false'));
-      assert.equal(info.tallFence, 'true');
+      assert.ok(info.tallFence >= 0.95);
+      assert.deepEqual(info.explicitFences, ['true', 'false']);
       assert.equal(info.brace[0], "{");
       assert.ok(info.brace[1] >= 0.95);
       assert.deepEqual(info.derivative, ['d', '𝑑𝑡', 'sin', 't']);
@@ -209,12 +274,22 @@ try {
       assert.equal(info.conditionGaps.length, 2);
       assert.ok(info.conditionGaps.every(gap => gap >= info.size * 0.24));
       const { text, inline, inlineFraction, variable, numerator, denominator, table, compact, nested, exponent } = info.sizes;
-      assert.ok(Math.abs(variable / text - 1.08) < 0.001);
+      assert.equal(variable, text);
       assert.deepEqual([numerator, denominator, table], [variable, variable, variable]);
       assert.ok(compact < table && nested < numerator && exponent < denominator);
       assert.equal(inline, text);
       assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
       assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
+      assert.deepEqual(info.tableAlignment, ['left', 'center']);
+      const [sum, lower, upper] = info.sumLimits;
+      assert.ok(upper < sum && sum < lower);
+      const [integral, sub, sup] = info.integralLimits;
+      assert.ok(sub > integral && sup > integral);
+      assert.ok(info.accentFeature.includes('dtls'));
+      assert.deepEqual(info.spanAlignment, ['right', 'center', 'left', 'right', 'left']);
+      assert.deepEqual(info.columnPadding, ['0px', '0px']);
+      assert.equal(info.lhsEnds.length, 2);
+      assert.ok(Math.abs(info.lhsEnds[0] - info.lhsEnds[1]) < 1);
       assert.equal(info.equalsPositions.length, 2);
       assert.ok(Math.abs(info.equalsPositions[0] - info.equalsPositions[1]) < 1);
       assert.equal(info.display, 'block math');

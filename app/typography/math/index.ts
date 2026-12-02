@@ -1,6 +1,32 @@
+import { applyNativeMathSpacing } from "./spacing";
+import { alignMathColumns } from "./tables";
+
+export const MATH_FONT_QUERY = '1em "New Computer Modern Math EPUB"';
+
+export function normalizeMathContent(doc: Document) {
+  const roots = doc.querySelectorAll<MathMLElement>("math");
+  if (!roots.length) return false;
+  for (const root of roots) root.style.setProperty("font-size", "1em", "important");
+  normalizeTextSubscripts(doc);
+  normalizeMathTextSpacing(doc);
+  return true;
+}
+
+// Run after the document fonts and reader styles are ready for measurement.
+export function typesetMath(doc: Document) {
+  alignMathColumns(doc);
+  normalizeFractionRules(doc);
+  expandNativeMathFences(doc);
+  compactMathFences(doc);
+  applyNativeMathBold(doc);
+  applyNativeMathItalics(doc);
+  applyMathScriptFont(doc);
+  applyNativeMathSpacing(doc);
+}
+
 const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
 const MATH_TEXT_SPACING = "0.25em";
-export function normalizeMathTextSpacing(doc: Document) {
+function normalizeMathTextSpacing(doc: Document) {
   for (const text of doc.querySelectorAll('math[display="block" i] mtext')) {
     const value = text.textContent ?? "";
     if (!text.parentElement?.matches("math, mrow, mtd, msqrt, mstyle, mpadded, mphantom, menclose")) continue;
@@ -25,7 +51,7 @@ function createMathSpace(doc: Document) {
 }
 
 /** Some exporters leave the tail of an upright subscript label on the baseline. */
-export function normalizeTextSubscripts(doc: Document) {
+function normalizeTextSubscripts(doc: Document) {
   for (const script of doc.querySelectorAll("math msub")) {
     // Only siblings in a math row are consecutive tokens. In a fraction or
     // another script they can be separate operands.
@@ -49,7 +75,7 @@ export function normalizeTextSubscripts(doc: Document) {
   }
 }
 
-export function normalizeFractionRules(doc: Document) {
+function normalizeFractionRules(doc: Document) {
   const thickness = new Map([["thin", "50%"], ["medium", "100%"], ["thick", "200%"]]);
   for (const frac of doc.querySelectorAll("math mfrac[linethickness]")) {
     const value = thickness.get(frac.getAttribute("linethickness")!.trim().toLowerCase());
@@ -58,7 +84,7 @@ export function normalizeFractionRules(doc: Document) {
 }
 
 /** Expand legacy fences into operators supported by native MathML Core. */
-export function expandNativeMathFences(doc: Document) {
+function expandNativeMathFences(doc: Document) {
   for (const fence of doc.querySelectorAll("math mfenced")) {
     const row = doc.createElementNS(MATHML_NAMESPACE, "mrow");
     for (const attr of fence.attributes) {
@@ -67,7 +93,6 @@ export function expandNativeMathFences(doc: Document) {
     const operator = (text: string, attribute: string) => {
       const mo = doc.createElementNS(MATHML_NAMESPACE, "mo");
       mo.setAttribute(attribute, "true");
-      if (attribute === "fence") mo.setAttribute("stretchy", "true");
       mo.textContent = text;
       return mo;
     };
@@ -88,7 +113,7 @@ export function expandNativeMathFences(doc: Document) {
 }
 
 /** Keep nested delimiters at text size when their entire row is ordinary tokens. */
-export function compactMathFences(doc: Document) {
+function compactMathFences(doc: Document) {
   for (const row of doc.querySelectorAll("math mrow, math")) {
     const left = row.firstElementChild;
     const right = row.lastElementChild;
@@ -97,17 +122,17 @@ export function compactMathFences(doc: Document) {
     if (pair !== "()" && pair !== "[]") continue;
     if (row.querySelector(":not(mrow, mi, mn, mo), [minsize], [maxsize], [largeop], [mathsize], [style]")) continue;
     if ([...row.querySelectorAll("mo")].some(op => !/^[()[\]+−=.,·×/\-]$/u.test(op.textContent.trim()))) continue;
-    left.setAttribute("stretchy", "false");
-    right.setAttribute("stretchy", "false");
+    if (!left.hasAttribute("stretchy")) left.setAttribute("stretchy", "false");
+    if (!right.hasAttribute("stretchy")) right.setAttribute("stretchy", "false");
   }
 }
 
-export function applyMathSubscriptFont(doc: Document) {
+function applyMathScriptFont(doc: Document) {
   // Set the family on the tokens: an EPUB can specify a code font on either
   // the script row or its letters, including via an inline !important rule.
-  const subscript = "math :is(msub, msubsup) > :nth-child(2)";
+  const script = "math :is(msub, msup, msubsup, mmultiscripts) > :not(:first-child)";
   const tokens = ":is(mi, mn, mo, mtext)";
-  for (const token of doc.querySelectorAll<MathMLElement>(`${subscript}${tokens}, ${subscript} ${tokens}`)) {
+  for (const token of doc.querySelectorAll<MathMLElement>(`${script}${tokens}, ${script} ${tokens}`)) {
     if (!token.closest('[mathvariant="monospace" i]')) {
       token.style.setProperty("font-family", '"New Computer Modern Math EPUB", math', "important");
     }
@@ -115,7 +140,7 @@ export function applyMathSubscriptFont(doc: Document) {
 }
 
 /** Native mi only auto-italicizes a single letter. Honor legacy explicit italics. */
-export function applyNativeMathItalics(doc: Document) {
+function applyNativeMathItalics(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="italic" i]')) {
     if (token.children.length || !/^\s*[A-Za-z]{2,}\s*$/u.test(token.textContent)) continue;
     token.textContent = token.textContent.replace(/[A-Za-z]/g, letter => {
@@ -127,7 +152,7 @@ export function applyNativeMathItalics(doc: Document) {
 }
 
 /** Use ordinary Latin letters to select the regular upright mathematical glyphs. */
-export function applyNativeMathBold(doc: Document) {
+function applyNativeMathBold(doc: Document) {
   for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
     if (token.children.length || !/^\s*[A-Za-z𝐀-𝐙𝐚-𝐳]+\s*$/u.test(token.textContent)) continue;
     const letters = token.textContent.normalize("NFKC");

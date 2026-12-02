@@ -48,26 +48,52 @@ use the reader’s monospace size. The book stylesheet controls line height, spa
 colors and component layout. Headings prefer to stay with the next block. Native
 table captions sit below their table, and long cell text may wrap within a column.
 Language-specific font stacks inherit from the document or a nested language span.
+
+### MathML typography
+
+`app/typography/math/` owns equation styles, markup normalization and operator
+spacing. Typography normalizes the content before measuring publisher text and
+typesets equations after fonts load. Browser layout follows
+[MathML Core](https://www.w3.org/TR/mathml-core/). Legacy markup uses the
+[MathML 3 presentation rules](https://www.w3.org/TR/MathML3/chapter3.html).
+
 Native MathML repairs split word subscripts in rendered math rows: after an
 explicitly upright single-letter subscript, adjacent single-letter identifiers
 extend the label up to an operator, space, group, or differently styled token.
 Inline math requires at least two continuation letters to preserve ambiguous
 products such as `x_i y`. Native MathML uses the bundled New Computer Modern Math font. Chapters with math request the font before initial measurement.
-Subscript tokens in native msub and msubsup use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
+Subscript and superscript tokens, including prescripts on the left of a nuclide, use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
 Native multi-letter Latin identifiers explicitly marked italic use mathematical italic glyphs.
 Native Latin identifiers marked bold use upright New Computer Modern Math at regular weight on ordinary Latin letters.
-Equation cells honor explicit left and right alignment. Native operators use MathML dictionary spacing at text and display size.
+Equation tables honor left, center and right alignment by column. Row lists override
+table lists, the final entry repeats, and an explicit cell alignment takes priority.
+Spanning cells count toward their logical columns. Tables requesting zero column
+spacing leave the internal join to the operators’ own spacing. Native operators use MathML dictionary spacing at text and display size.
 Within smaller math styles, binary operators, relations, and punctuation between operands lose their automatic side spaces, as in TeX scripts.
 In a row, a sign after a relation, binary operator, punctuation, or opening delimiter takes prefix form.
-A multi-letter function name followed by an explicit ApplyFunction gets a thin space (one sixth of an em) before a bare operand.
+Following [KaTeX’s atom spacing](https://github.com/KaTeX/KaTeX/blob/main/src/spacingData.ts),
+a multi-letter function marked by ApplyFunction gets a thin space (one sixth of an em)
+after a preceding identifier or number and before a bare argument. For a scripted
+function the space follows the entire name and its script.
 Fenced arguments keep their native spacing. Explicit operator forms and side spaces take precedence.
-Native display equations use 108% of body size and center in the available line width. They allow horizontal scrolling for wide expressions and reserve vertical space for glyph overhang. Their tables inherit the surrounding
-math style unless the book sets displaystyle. This keeps first-level fractions legible
-while nested fraction operands default to 88% of their parent size at each level. Scripts retain native math sizing. Legacy thin, medium and thick fraction rules map to 50%, 100% and 200% of the font’s default rule. Inline formulas use 100% of the surrounding text size before native fraction and script scaling.
+Inline and display equations take their surrounding text size. Equation roots default
+to normal weight, style and case so surrounding prose emphasis leaves mathematical
+variants to the tokens. MathML and the font's
+math metrics size fraction operands and scripts according to their nesting depth.
+Fractions have 0.1em of space on each side. Radicands reserve 0.1em above their
+contents for clearance under the radical bar. Single identifiers under an explicit
+over-accent request dotless glyphs unless the accent is marked as dotted.
+Display equations center within the line, allow horizontal scrolling for wide
+expressions, and reserve vertical space for glyph overhang. Their tables inherit
+the surrounding math style unless the book sets displaystyle. Legacy thin, medium
+and thick fraction rules map to 50%, 100% and 200% of the font’s default rule.
 In display rows, words in mtext get a quarter-em gap against adjacent operands.
 Explicit spaces and operator spacing take precedence. Script and fraction slots keep
 their original children.
-Native legacy mfenced elements become rows with explicit fences and separators. Round and square fences around simple token rows use text-sized glyphs; fractions, scripts, tables and explicit delimiter sizes retain native stretching. Display spacing follows the reader’s paragraph spacing within a bounded range. Numbered equations share a line with a muted, vertically centered label when they fit; a wider equation uses the full line with its label below at the trailing edge.
+Native legacy mfenced elements become rows with explicit fences and separators. Round and square fences around simple token rows use text-sized glyphs; fractions, scripts, tables and explicit delimiter sizes retain native stretching. Authored stretchy attributes take precedence. Display spacing follows the reader’s paragraph spacing within a bounded range. Numbered equations share a line with a muted, vertically centered label when they fit; a wider equation uses the full line with its label below at the trailing edge.
+
+### Frame preparation
+
 Each frame runs preparation once. Math and code enhancement can
 proceed concurrently; cancellation is checked across async boundaries. Failed
 highlighting leaves original content intact. The image preparation pass marks zoom

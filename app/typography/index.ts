@@ -1,7 +1,6 @@
 import { loadDocumentFonts } from "./fonts";
 import { getReaderFontFamily } from "./font-family";
-import { applyMathSubscriptFont, applyNativeMathBold, applyNativeMathItalics, compactMathFences, expandNativeMathFences, normalizeFractionRules, normalizeMathTextSpacing, normalizeTextSubscripts } from "./enhancers/math";
-import { applyNativeMathSpacing } from "./enhancers/math-spacing";
+import { MATH_FONT_QUERY, normalizeMathContent, typesetMath } from "./math";
 import { preservePublisherFontScale } from "./enhancers/font-scaling";
 import { prepareImages } from "./enhancers/images";
 import { getEpubType, markReaderSemantics } from "./enhancers/semantics";
@@ -27,14 +26,8 @@ export async function prepareTypography(doc: Document, options: {
 
   if (!options.reflowable || !doc.body) return;
 
-  const hasMath = Boolean(doc.querySelector("math"));
-  if (hasMath) {
-    normalizeTextSubscripts(doc);
-    normalizeMathTextSpacing(doc);
-  }
-  const queries = hasMath
-    ? [...options.fontQueries, '1em "New Computer Modern Math EPUB"']
-    : options.fontQueries;
+  const hasMath = normalizeMathContent(doc);
+  const queries = hasMath ? [...options.fontQueries, MATH_FONT_QUERY] : options.fontQueries;
   const fontsReady = loadDocumentFonts(doc, queries);
   const codeBlocks = doc.querySelectorAll<HTMLElement>("pre");
   const highlighting = codeBlocks.length
@@ -59,15 +52,7 @@ export async function prepareTypography(doc: Document, options: {
   if (options.signal.aborted) return;
 
   await highlighting;
-  if (hasMath && !options.signal.aborted) {
-    normalizeFractionRules(doc);
-    expandNativeMathFences(doc);
-    compactMathFences(doc);
-    applyNativeMathBold(doc);
-    applyNativeMathItalics(doc);
-    applyMathSubscriptFont(doc);
-    applyNativeMathSpacing(doc);
-  }
+  if (hasMath && !options.signal.aborted) typesetMath(doc);
 }
 
 function applyDocumentLanguage(doc: Document, language?: string | string[]) {

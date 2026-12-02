@@ -5,6 +5,7 @@ import gruvboxDarkHighlightTheme from "highlight.js/styles/base16/gruvbox-dark-m
 import nordHighlightTheme from "highlight.js/styles/nord.css?raw";
 import stackOverflowLightHighlightTheme from "highlight.js/styles/stackoverflow-light.css?raw";
 import { platform } from "#platform";
+import mathStyles from "../math/math.css?raw";
 import bookStyles from "./book.css?raw";
 import type {
   TypographyFonts,
@@ -193,7 +194,7 @@ export function createBookStyles(options: ReaderBookStyleOptions): readonly [str
   `;
   const value: [string, string] = [
     READER_BOOK_FOUNDATION_STYLES,
-    `${bookStyles}\n${dynamicStyles}`,
+    `${bookStyles}\n${mathStyles}\n${dynamicStyles}`,
   ];
   cachedBookStyles = { key: cacheKey, value };
   return value;

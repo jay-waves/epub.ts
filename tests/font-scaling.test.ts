@@ -47,6 +47,6 @@ test("code uses reader sizing while publisher prose hierarchy is preserved", () 
   }
   assert.deepEqual(heading.styles.get("font-size"), ["calc(var(--reader-font-size) * 1.5)", "important"]);
   assert.equal(sheet.disabled, false);
-  assert.deepEqual(math.styles.get("font-size"), ["var(--reader-math-font-size)", "important"]);
+  assert.equal(math.styles.has("font-size"), false);
   assert.equal(subscript.styles.has("font-size"), false);
 });

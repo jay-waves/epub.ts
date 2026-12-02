@@ -27,7 +27,6 @@ export function preservePublisherFontScale(doc: Document) {
   for (const style of readerStyles) style.disabled = true;
 
   const measurements: FontMeasurement[] = [];
-  const mathRoots: HTMLElement[] = [];
   let bodySize = 0;
 
   try {
@@ -36,11 +35,7 @@ export function preservePublisherFontScale(doc: Document) {
     measurements.push({ element: doc.body, size: bodySize });
 
     for (const element of doc.body.querySelectorAll<HTMLElement>("*")) {
-      const math = element.closest("math");
-      if (math) {
-        if (math === element) mathRoots.push(element);
-        continue;
-      }
+      if (element.closest("math")) continue;
       const style = doc.defaultView.getComputedStyle(element);
       const size = Number.parseFloat(style.fontSize);
       if (Number.isFinite(size) && size > 0) measurements.push({
@@ -51,8 +46,6 @@ export function preservePublisherFontScale(doc: Document) {
     for (const style of readerStyles) style.disabled = false;
   }
 
-  // MathML script levels control descendant sizes.
-  for (const math of mathRoots) math.style.setProperty("font-size", "var(--reader-math-font-size)", "important");
   for (const { element, size, monospace } of measurements) {
     if (monospace || element.closest(MONO_SELECTOR)) {
       // Use one absolute reader size even for nested links/code and publisher

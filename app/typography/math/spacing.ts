@@ -12,18 +12,42 @@ function followsOperator(previous: Element) {
   return infixOperator.test(symbol) || /^[\u2061-\u2064]$/u.test(symbol);
 }
 
-function namedFunctionBeforeOperand(name: Element, argument: Element) {
+function isNamedFunction(name: Element) {
   let base: Element | null = name;
-  let first: Element | null = argument;
   while (base?.matches(groupOrScript)) {
     if (base.matches("mrow, mstyle") && base.childElementCount !== 1) return false;
     base = base.firstElementChild;
   }
+  return base?.localName === "mi" && /^\p{L}{2,}$/u.test(base.textContent.trim());
+}
+
+function takesFunctionSpace(argument: Element) {
+  let first: Element | null = argument;
   while (first?.matches(groupOrScript)) first = first.firstElementChild;
-  if (base?.localName !== "mi" || !/^\p{L}{2,}$/u.test(base.textContent.trim())) return false;
   return first?.matches("mi, mn, mfrac, msqrt, mroot")
     || (first?.localName === "mo" && sign.test(first.textContent.trim())
       && !first.matches('[form]:not([form="prefix" i])'));
+}
+
+function spaceFunction(apply: Element) {
+  const name = apply.previousElementSibling;
+  if (!name || !isNamedFunction(name)) return;
+
+  // KaTeX can place ApplyFunction inside the base of a scripted name.
+  // The argument follows the whole script, so the gap belongs outside it.
+  const base = apply.parentElement!;
+  const parent = base.parentElement;
+  const script = parent?.matches("msub, msup, msubsup, munder, mover, munderover")
+    && parent.firstElementChild === base && base.matches("mrow") && base.childElementCount === 2
+    && !apply.nextElementSibling ? parent : null;
+  const atom = script ?? name;
+  const argument = (script ?? apply).nextElementSibling;
+  if (!argument || !atom.parentElement?.matches(row)) return;
+
+  if (atom.previousElementSibling?.matches("mi, mn")) atom.setAttribute("data-reader-function-start", "");
+  if (!takesFunctionSpace(argument)) return;
+  if (script) script.setAttribute("data-reader-function-end", "");
+  else apply.setAttribute("rspace", "0.166667em");
 }
 
 export function applyNativeMathSpacing(doc: Document) {
@@ -35,15 +59,18 @@ export function applyNativeMathSpacing(doc: Document) {
   for (const op of doc.querySelectorAll("math mo")) {
     const previous = op.previousElementSibling;
     const next = op.nextElementSibling;
-    if (!previous || !next || !op.parentElement?.matches(row)) continue;
+    if (!previous || !op.parentElement?.matches(row)) continue;
     if (op.closest("annotation-xml, mstyle[form], mstyle[lspace], mstyle[rspace]")) continue;
     if (op.matches('[form]:not([form="infix" i]), [fence="true" i], [largeop="true" i], [stretchy="true" i]')) continue;
     const symbol = op.textContent.trim();
     if (symbol === "\u2061") {
-      if (!op.hasAttribute("lspace") && !op.hasAttribute("rspace") && namedFunctionBeforeOperand(previous, next)) {
+      if (!op.hasAttribute("lspace") && !op.hasAttribute("rspace")) {
         functions.push(op);
       }
-    } else if (sign.test(symbol) && !op.hasAttribute("form") && followsOperator(previous)) {
+      continue;
+    }
+    if (!next) continue;
+    if (sign.test(symbol) && !op.hasAttribute("form") && followsOperator(previous)) {
       signs.push(op);
     } else if (infixOperator.test(symbol) && !(op.hasAttribute("lspace") && op.hasAttribute("rspace"))
       && Number(view.getComputedStyle(op).getPropertyValue("math-depth")) > 0) {
@@ -53,7 +80,7 @@ export function applyNativeMathSpacing(doc: Document) {
 
   // Read all computed script depths before any attribute can invalidate styles.
   for (const prefix of signs) prefix.setAttribute("form", "prefix");
-  for (const apply of functions) apply.setAttribute("rspace", "0.166667em");
+  for (const apply of functions) spaceFunction(apply);
   for (const op of scripts) {
     if (!op.hasAttribute("lspace")) op.setAttribute("lspace", "0");
     if (!op.hasAttribute("rspace")) op.setAttribute("rspace", "0");

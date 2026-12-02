@@ -59,79 +59,6 @@ a :where(*:not(svg, svg *)) {
 :is(input, textarea, select, button) {
   font-family: var(--reader-font-sans) !important;
 }
-
-math {
-  font-family: "New Computer Modern Math EPUB", math !important;
-  font-size: var(--reader-math-font-size) !important;
-  font-size-adjust: none !important;
-  font-synthesis: none !important;
-  letter-spacing: normal !important;
-  word-spacing: normal !important;
-  text-indent: 0 !important;
-  break-inside: avoid !important;
-}
-math mi[mathvariant="bold" i] {
-  text-transform: none !important;
-  font-style: normal !important;
-  font-weight: bold !important;
-  font-synthesis: weight !important;
-}
-math mi[data-reader-math-bold] {
-  font-family: "New Computer Modern Math EPUB", math !important;
-  font-weight: 400 !important;
-  font-synthesis: none !important;
-}
-math mtd[columnalign="left" i] { text-align: left; }
-math mtd[columnalign="right" i] { text-align: right; }
-math:not([display="block" i]) {
-  display: inline math !important;
-  --reader-math-font-size: 1em;
-}
-/* A nested fraction takes one smaller step per level, including through rows. */
-mfrac mfrac:not([displaystyle="true" i]) > :not([scriptlevel], [mathsize]) {
-  font-size: 88%;
-}
-math[display="block" i] mtable:not([displaystyle]) {
-  math-style: inherit;
-}
-math[display="block" i] {
-  --reader-math-font-size: calc(var(--reader-font-size) * 1.08);
-  display: block math !important;
-  inline-size: 100%;
-  box-sizing: border-box;
-  margin: var(--reader-equation-gap) auto;
-  padding-block: 0.42em;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-p.equation:has(> .label):has(> math[display="block" i]) {
-  display: flex !important;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 0.5em;
-  padding-block: calc(var(--reader-equation-gap) / 2);
-  text-indent: 0 !important;
-  break-inside: avoid;
-}
-p.equation:has(> .label) > math[display="block" i] {
-  flex: 1 1 max-content;
-  order: 0;
-  margin-block: 0 !important;
-  min-inline-size: 0;
-}
-p.equation:has(> math[display="block" i]) > .label {
-  order: 1;
-  flex: none;
-  color: var(--reader-muted-color) !important;
-  -webkit-text-fill-color: var(--reader-muted-color) !important;
-  font-variant-numeric: lining-nums tabular-nums;
-  position: static !important;
-  margin: 0 !important;
-  margin-inline-start: auto !important;
-  line-height: 1.2 !important;
-  white-space: nowrap;
-}
 :is(pre, math[display="block" i],
     div:has(> pre), figure:has(> pre)) {
   --reader-content-scroll-thumb: color-mix(in srgb, var(--reader-fg-color) 42%, transparent);
@@ -177,7 +104,7 @@ li > :last-child {
 }
 
 :is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]),
-:is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]) * {
+:is(h1, h2, h3, h4, h5, h6, th, dt, caption, figcaption, [data-reader-role~="heading"]) :where(:not(math, math *)) {
   font-family: var(--reader-font-sans) !important;
   font-weight: 700 !important;
   font-style: normal !important;
