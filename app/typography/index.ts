@@ -78,11 +78,11 @@ function applyDocumentLanguage(doc: Document, language?: string | string[]) {
 }
 
 function mapInlinePublisherFontFamilies(doc: Document) {
-  for (const element of doc.body.querySelectorAll<HTMLElement>("[style]")) {
+  for (const element of doc.body.querySelectorAll<HTMLElement>("[style]:not(math, math *)")) {
     const family = getReaderFontFamily(element.style.fontFamily);
     if (family) element.style.setProperty("font-family", family, "important");
   }
-  for (const element of doc.body.querySelectorAll<HTMLElement>("font[face]")) {
+  for (const element of doc.body.querySelectorAll<HTMLElement>("font[face]:not(math *)")) {
     const family = getReaderFontFamily(element.getAttribute("face") ?? "");
     if (!family) continue;
     element.removeAttribute("face");

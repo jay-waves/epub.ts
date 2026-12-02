@@ -114,12 +114,15 @@ ad-hoc signing without notarization.
   systemd service. Startup is on demand. Opt in with
   `systemctl --user enable --now epub.ts.service`; disable with
   `systemctl --user disable --now epub.ts.service` before uninstalling.
-- **Windows:** the all-users installer requires administrator permission and installs
-  into `%ProgramFiles%\epub.ts`. The completion page can launch the reader.
-  Background startup is opt-in and uses the all-users Startup folder; upgrades
-  preserve the choice and uninstall removes the shortcut. Silent installs accept
-  `/AUTOSTART=1` or `/AUTOSTART=0` before a final `/D=...` argument. Remove old
-  user-owned startup CMD scripts manually.
+- **Windows:** the installer requires administrator permission and defaults to
+  `%ProgramFiles%\epub.ts`. The completion page can launch the reader with the
+  signed-in desktop user's normal permissions. Background startup is opt-in and
+  uses the installing account's Startup folder, including when Setup runs with
+  another administrator's credentials. Upgrades keep the existing install location
+  and carry forward prior all-users startup opt-ins for the installing account.
+  Uninstall removes the account's shortcut. Silent installs accept `/AUTOSTART=1`
+  or `/AUTOSTART=0` before a final `/D=...` argument. Remove old user-owned startup
+  CMD scripts manually.
 - **macOS:** requires Apple Silicon and macOS 13+. Copy the app to `/Applications`.
   Login startup is opt-in using the commands below; approve it in System Settings
   if requested. The agent starts only the daemon. Disable it before moving or

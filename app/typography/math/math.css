@@ -1,10 +1,22 @@
+@layer epub-math-fonts {
+  @scope (m|math:not(m|annotation-xml *)) to (m|annotation, m|annotation-xml, :not(m|*)) {
+    :where(:scope, m|*) {
+      font-family: "New Computer Modern Math EPUB", math !important;
+      font-style: normal !important;
+      font-weight: normal !important;
+      font-synthesis: none !important;
+      font-variant-caps: normal !important;
+      text-transform: none !important;
+    }
+    m|mi:not([data-reader-math-variant]) { text-transform: math-auto !important; }
+    m|mo[data-reader-math-bold-operator] {
+      font-weight: bold !important;
+      font-synthesis: weight !important;
+    }
+  }
+}
 math {
-  font-family: "New Computer Modern Math EPUB", math !important;
-  font-weight: normal;
-  font-style: normal;
-  text-transform: none;
   font-size-adjust: none !important;
-  font-synthesis: none !important;
   letter-spacing: normal !important;
   word-spacing: normal !important;
   text-indent: 0 !important;
@@ -13,17 +25,6 @@ math {
 /* TeX thin space (3mu) at the boundary of a named operator. */
 :where([data-reader-function-start]) { margin-inline-start: calc(1em / 6); }
 :where([data-reader-function-end]) { margin-inline-end: calc(1em / 6); }
-math mi[mathvariant="bold" i] {
-  text-transform: none !important;
-  font-style: normal !important;
-  font-weight: bold !important;
-  font-synthesis: weight !important;
-}
-math mi[data-reader-math-bold] {
-  font-family: "New Computer Modern Math EPUB", math !important;
-  font-weight: 400 !important;
-  font-synthesis: none !important;
-}
 mtd[columnalign="left" i] {
   text-align: left;
   justify-items: left;

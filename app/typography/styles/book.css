@@ -1,4 +1,5 @@
 @namespace epub "http://www.idpf.org/2007/ops";
+@namespace m "http://www.w3.org/1998/Math/MathML";
 html {
   --reader-list-paragraph-spacing: calc(var(--reader-paragraph-spacing) * 0.72);
   --reader-media-spacing: max(1em, calc(var(--reader-paragraph-spacing) * 1.15));

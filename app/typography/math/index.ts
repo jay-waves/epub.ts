@@ -1,14 +1,19 @@
+import { applyMathVariants } from "./fonts";
 import { applyNativeMathSpacing } from "./spacing";
 import { alignMathColumns } from "./tables";
 
 export const MATH_FONT_QUERY = '1em "New Computer Modern Math EPUB"';
 
 export function normalizeMathContent(doc: Document) {
-  const roots = doc.querySelectorAll<MathMLElement>("math");
+  const roots = doc.querySelectorAll<MathMLElement>("math:not(annotation-xml *)");
   if (!roots.length) return false;
   for (const root of roots) root.style.setProperty("font-size", "1em", "important");
   normalizeTextSubscripts(doc);
   normalizeMathTextSpacing(doc);
+  expandNativeMathFences(doc);
+  for (const root of roots) {
+    if (!root.parentElement?.closest("math")) applyMathVariants(root);
+  }
   return true;
 }
 
@@ -16,11 +21,7 @@ export function normalizeMathContent(doc: Document) {
 export function typesetMath(doc: Document) {
   alignMathColumns(doc);
   normalizeFractionRules(doc);
-  expandNativeMathFences(doc);
   compactMathFences(doc);
-  applyNativeMathBold(doc);
-  applyNativeMathItalics(doc);
-  applyMathScriptFont(doc);
   applyNativeMathSpacing(doc);
 }
 
@@ -127,48 +128,14 @@ function compactMathFences(doc: Document) {
   }
 }
 
-function applyMathScriptFont(doc: Document) {
-  // Set the family on the tokens: an EPUB can specify a code font on either
-  // the script row or its letters, including via an inline !important rule.
-  const script = "math :is(msub, msup, msubsup, mmultiscripts) > :not(:first-child)";
-  const tokens = ":is(mi, mn, mo, mtext)";
-  for (const token of doc.querySelectorAll<MathMLElement>(`${script}${tokens}, ${script} ${tokens}`)) {
-    if (!token.closest('[mathvariant="monospace" i]')) {
-      token.style.setProperty("font-family", '"New Computer Modern Math EPUB", math', "important");
-    }
-  }
-}
-
-/** Native mi only auto-italicizes a single letter. Honor legacy explicit italics. */
-function applyNativeMathItalics(doc: Document) {
-  for (const token of doc.querySelectorAll('math mi[mathvariant="italic" i]')) {
-    if (token.children.length || !/^\s*[A-Za-z]{2,}\s*$/u.test(token.textContent)) continue;
-    token.textContent = token.textContent.replace(/[A-Za-z]/g, letter => {
-      if (letter === "h") return "ℎ"; // Unicode's mathematical italic h is outside the alphabet range.
-      const code = letter.charCodeAt(0);
-      return String.fromCodePoint(code >= 97 ? 0x1D44E + code - 97 : 0x1D434 + code - 65);
-    });
-  }
-}
-
-/** Use ordinary Latin letters to select the regular upright mathematical glyphs. */
-function applyNativeMathBold(doc: Document) {
-  for (const token of doc.querySelectorAll('math mi[mathvariant="bold" i]')) {
-    if (token.children.length || !/^\s*[A-Za-z𝐀-𝐙𝐚-𝐳]+\s*$/u.test(token.textContent)) continue;
-    const letters = token.textContent.normalize("NFKC");
-    if (letters !== token.textContent) token.textContent = letters;
-    token.setAttribute("data-reader-math-bold", "");
-  }
-}
-
 function isSingleLetterTextSubscript(element: Element | undefined): element is Element {
   return element?.localName === "mi"
     && element.getAttribute("mathvariant") === "normal"
-    && isSingleLetter(element.textContent);
+    && !element.childElementCount && isSingleLetter(element.textContent);
 }
 
 function isSingleLetterIdentifier(element: Element | null): element is Element {
-  return element?.localName === "mi" && isSingleLetter(element.textContent);
+  return element?.localName === "mi" && !element.childElementCount && isSingleLetter(element.textContent);
 }
 
 function isSingleLetter(value: string | null) {

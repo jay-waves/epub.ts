@@ -21,7 +21,7 @@ const CLASS_ROLE_FRAGMENTS = {
 
 export function markReaderSemantics(doc: Document) {
   const root = doc.body ?? doc.documentElement;
-  for (const element of root.getElementsByTagName("*")) classifyElement(element);
+  for (const element of root.querySelectorAll(":not(math, math *)")) classifyElement(element);
 }
 
 function classifyElement(element: Element) {

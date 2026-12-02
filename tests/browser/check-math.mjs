@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from '/home/jay-waves/.local/lib/node_modules/playwright/index.mjs';
 import { ZipFile } from 'yazl';
+import { checkMathFaces, fontFixture, publisherFontCss } from './math-font-cases.mjs';
 
 const zip = new ZipFile();
 const math = 'http://www.w3.org/1998/Math/MathML';
@@ -110,7 +111,7 @@ for (const [name, contents] of Object.entries({
   'mimetype': 'application/epub+zip',
   'META-INF/container.xml': '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
   'book.opf': '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Math test</dc:title></metadata><manifest><item href="chapter.xhtml" id="c" media-type="application/xhtml+xml" properties="mathml"/></manifest><spine><itemref idref="c"/></spine></package>',
-  'chapter.xhtml': `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Math</title></head><body>${body}${'<p>Reading text.</p>'.repeat(140)}</body></html>`,
+  'chapter.xhtml': `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Math</title><style>${publisherFontCss}</style></head><body>${body}${fontFixture}${'<p>Reading text.</p>'.repeat(140)}</body></html>`,
 })) zip.addBuffer(Buffer.from(contents), name);
 zip.end();
 const chunks = [];
@@ -231,12 +232,13 @@ try {
   for (const mode of ['paginated', 'scrolled']) {
     if (mode === 'scrolled') await page.locator('button[aria-label="Switch to Scrolling"]').evaluate(b => b.click());
     const info = await inspect(mode);
+    await checkMathFaces(page);
     assert.ok(info.fontLoaded && info.font.includes('New Computer Modern Math EPUB'));
     assert.ok(['math', 'inline math'].includes(info.inlineDisplay));
     assert.equal(info.preserved, true);
     assert.ok(info.subFonts.length && info.subFonts.every(font => font.includes('New Computer Modern Math EPUB')));
     assert.ok(info.scriptFonts.length === 4 && info.scriptFonts.every(font => font.includes('New Computer Modern Math EPUB')));
-    assert.match(info.monoScript, /mono/iu);
+    assert.match(info.monoScript, /^"New Computer Modern Math EPUB"/);
     assert.deepEqual(info.isotope, [[false, true], [true, false], [true, true]]);
     assert.deepEqual(info.subscripts, [...labels, 'i']);
     assert.equal(info.svg, false);
@@ -279,7 +281,7 @@ try {
       assert.ok(compact < table && nested < numerator && exponent < denominator);
       assert.equal(inline, text);
       assert.ok(Math.abs(inlineFraction / text - compact / variable) < 0.001);
-      assert.deepEqual(info.vectors, ['t', 'N', 'l'].map(letter => [letter, 'none', '400', 'normal', true]));
+      assert.deepEqual(info.vectors, ['𝐭', '𝐍', '𝐥'].map(letter => [letter, 'none', '400', 'normal', true]));
       assert.deepEqual(info.tableAlignment, ['left', 'center']);
       const [sum, lower, upper] = info.sumLimits;
       assert.ok(upper < sum && sum < lower);

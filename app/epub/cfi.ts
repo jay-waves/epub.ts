@@ -1,4 +1,5 @@
 // Project-owned EPUB CFI implementation.
+import { renderedOffset, sourceOffset, sourceTextLength } from "./text-offsets.ts";
 
 type CFIStep = {
   index: number;
@@ -290,14 +291,14 @@ const partsToNode = (node: Node, parts: CFIStep[], filter?: CFIFilter): NodePosi
   const offset = parts.at(-1)?.offset ?? 0;
   if (!Number.isInteger(offset) || offset < 0) return null;
   if (isNode(current)) {
-    const length = isTextNode(current) ? current.nodeValue?.length ?? 0 : current.childNodes.length;
-    return offset <= length ? { kind: "offset", node: current, offset } : null;
+    const length = isTextNode(current) ? sourceTextLength(current) : current.childNodes.length;
+    return offset <= length ? { kind: "offset", node: current, offset: renderedOffset(current, offset) } : null;
   }
   if (!Array.isArray(current)) return null;
   let consumed = 0;
   for (const text of current) {
-    const length = text.nodeValue?.length ?? 0;
-    if (consumed + length >= offset) return { kind: "offset", node: text, offset: offset - consumed };
+    const length = sourceTextLength(text);
+    if (consumed + length >= offset) return { kind: "offset", node: text, offset: renderedOffset(text, offset - consumed) };
     consumed += length;
   }
   return null;
@@ -314,6 +315,7 @@ const nodeToParts = (node: Node, offset?: number, filter?: CFIFilter): CFIStep[]
   const index = indexed.findIndex(candidate => Array.isArray(candidate)
     ? candidate.includes(node)
     : candidate === node);
+  if (offset != null && isTextNode(node)) offset = sourceOffset(node, offset);
   const chunk = indexed[index];
   if (Array.isArray(chunk) && offset != null) {
     let adjusted = 0;
@@ -322,7 +324,7 @@ const nodeToParts = (node: Node, offset?: number, filter?: CFIFilter): CFIStep[]
         adjusted += offset;
         break;
       }
-      adjusted += text.nodeValue?.length ?? 0;
+      adjusted += sourceTextLength(text);
     }
     offset = adjusted;
   }

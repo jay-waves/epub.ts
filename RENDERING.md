@@ -61,10 +61,18 @@ Native MathML repairs split word subscripts in rendered math rows: after an
 explicitly upright single-letter subscript, adjacent single-letter identifiers
 extend the label up to an operator, space, group, or differently styled token.
 Inline math requires at least two continuation letters to preserve ambiguous
-products such as `x_i y`. Native MathML uses the bundled New Computer Modern Math font. Chapters with math request the font before initial measurement.
-Subscript and superscript tokens, including prescripts on the left of a nuclide, use the math family even when a publisher font declaration maps to the reader’s code font. Explicit mathematical monospace variants are exempt.
-Native multi-letter Latin identifiers explicitly marked italic use mathematical italic glyphs.
-Native Latin identifiers marked bold use upright New Computer Modern Math at regular weight on ordinary Latin letters.
+products such as `x_i y`.
+
+New Computer Modern Math supplies the mathematical alphabets, operators and
+stretch metrics. Chapters with math request this font before initial measurement.
+A single variable uses native mathematical italics. Numbers, names such as
+`sin`, and text are upright by default. The nearest supported `mathvariant`
+selects the alphabet in every layout slot. The reader maps ordinary letters and
+digits to their [Unicode mathematical forms](https://www.w3.org/TR/mathml-core/#mathematical-alphanumeric-symbols)
+in the rendered chapter. Encoded symbols retain their authored form. CFI text
+offsets refer to the original book even when a displayed letter takes two
+UTF-16 code units. Publication prose fonts and emphasis yield to math roles.
+
 Equation tables honor left, center and right alignment by column. Row lists override
 table lists, the final entry repeats, and an explicit cell alignment takes priority.
 Spanning cells count toward their logical columns. Tables requesting zero column

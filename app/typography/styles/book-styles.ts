@@ -117,6 +117,7 @@ const READER_CODE_HIGHLIGHT_THEMES: Record<TypographyThemeId, string> = {
 };
 
 const READER_BOOK_FOUNDATION_STYLES = `
+  @layer epub-math-fonts;
   @font-face {
     font-family: "New Computer Modern Math EPUB";
     src: url("${readerProfile.mathFontUrl}") format("opentype");

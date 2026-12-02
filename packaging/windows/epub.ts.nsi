@@ -28,8 +28,8 @@ Var StartupCheckbox
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$PROGRAMFILES64\${APP_NAME}"
-InstallDirRegKey HKLM "${UNINSTALL_KEY}" "InstallLocation"
+; Keep the Browse dialog's folder suffix and resolve the absolute path in .onInit.
+InstallDir "\${APP_NAME}"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 ManifestDPIAware true
@@ -58,8 +58,9 @@ Page custom StartupPage StartupPageLeave
 !insertmacro MUI_LANGUAGE "English"
 
 Function LaunchFromDesktop
+  ; The helper uses the desktop shell's ordinary user token and reports its own failures.
   ClearErrors
-  ExecWait '"$INSTDIR\${APP_EXE}" launch-from-installer'
+  ExecWait '"$INSTDIR\${APP_EXE}" launch-from-installer' $0
   IfErrors 0 done
   MessageBox MB_OK|MB_ICONEXCLAMATION "Could not launch ${APP_NAME}. Open an EPUB from File Explorer to start it."
 done:
@@ -107,7 +108,7 @@ install_files:
 SectionEnd
 
 Section /o "-Startup" SEC_STARTUP
-  SetShellVarContext all
+  SetShellVarContext current
   SetOutPath "$INSTDIR"
   ClearErrors
   CreateShortCut "$SMSTARTUP\epub.ts.lnk" "$INSTDIR\${APP_EXE}" "daemon"
@@ -117,9 +118,12 @@ SectionEnd
 
 Section "-Startup cleanup"
   ${IfNot} ${SectionIsSelected} ${SEC_STARTUP}
-    SetShellVarContext all
+    SetShellVarContext current
     Delete "$SMSTARTUP\epub.ts.lnk"
   ${EndIf}
+  ; Remove the legacy all-users shortcut after applying the current user's choice.
+  SetShellVarContext all
+  Delete "$SMSTARTUP\epub.ts.lnk"
 SectionEnd
 
 Function StartupPage
@@ -134,7 +138,7 @@ Function StartupPage
   ${If} ${SectionIsSelected} ${SEC_STARTUP}
     ${NSD_Check} $StartupCheckbox
   ${EndIf}
-  ${NSD_CreateLabel} 12u 30u 94% 36u "Applies to all users on this computer. Starts the background service without opening a browser window."
+  ${NSD_CreateLabel} 12u 30u 94% 36u "Applies to the account running Setup. Starts the background service without opening a browser window."
   Pop $0
   ${NSD_OnClick} $StartupCheckbox StartupChanged
   nsDialogs::Show
@@ -160,7 +164,18 @@ Function .onInit
     Abort
   ${EndIf}
   SetRegView 64
+  ; InstallDirRegKey reads the 32-bit view. Preserve a final /D override.
+  ${If} $INSTDIR == "\${APP_NAME}"
+    ReadRegStr $INSTDIR HKLM "${UNINSTALL_KEY}" "InstallLocation"
+    ${If} $INSTDIR == ""
+      StrCpy $INSTDIR "$PROGRAMFILES64\${APP_NAME}"
+    ${EndIf}
+  ${EndIf}
   SetShellVarContext all
+  IfFileExists "$SMSTARTUP\epub.ts.lnk" 0 check_user_startup
+    !insertmacro SelectSection ${SEC_STARTUP}
+check_user_startup:
+  SetShellVarContext current
   IfFileExists "$SMSTARTUP\epub.ts.lnk" 0 startup_arguments
     !insertmacro SelectSection ${SEC_STARTUP}
 startup_arguments:
@@ -184,6 +199,8 @@ Section "Uninstall"
   nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" stop'
 
 remove_files:
+  Delete "$SMSTARTUP\epub.ts.lnk"
+  SetShellVarContext current
   Delete "$SMSTARTUP\epub.ts.lnk"
   DeleteRegKey HKLM "Software\Classes\${APP_ID}.Document"
   DeleteRegValue HKLM "Software\Classes\.epub\OpenWithProgids" "${APP_ID}.Document"
